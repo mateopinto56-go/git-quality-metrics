@@ -1,0 +1,127 @@
+import json, os, subprocess, sys, tempfile, unittest
+from pathlib import Path
+
+BIN = Path(__file__).resolve().parent.parent / "bin"
+GIT_ENV = {"GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.com"}
+
+
+def git(repo, *args, env=None, check=True):
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=check, env={**os.environ, **GIT_ENV, **(env or {})})
+
+
+def make_repo(subjects):
+    d = Path(tempfile.mkdtemp())
+    git(d, "init", "-q", "-b", "main")
+    for i, s in enumerate(subjects):
+        (d / ("f%d.txt" % i)).write_text(str(i))
+        git(d, "add", "-A"); git(d, "commit", "-q", "-m", s)
+    return d
+
+
+def revert_rate(*args):
+    return subprocess.run([sys.executable, str(BIN / "revert-rate"), *map(str, args)], capture_output=True, text=True)
+
+
+class RevertRate(unittest.TestCase):
+    def test_counts_reverts(self):
+        d = make_repo(["add feature", 'Revert "add feature"', "fix bug", "rollback release", "docs"])
+        rows = json.loads(revert_rate("--json", d).stdout)
+        self.assertEqual((rows[0]["commits"], rows[0]["reverts"]), (5, 2))
+        self.assertAlmostEqual(rows[0]["rate"], 40.0)
+
+    def test_spanish_words_and_word_boundaries(self):
+        d = make_repo(["revertir cambio", "vuelta atrás del módulo", "preverted is not a word", "normal"])
+        self.assertEqual(json.loads(revert_rate("--json", d).stdout)[0]["reverts"], 2)
+
+    def test_custom_pattern(self):
+        d = make_repo(["oops", "fine"])
+        self.assertEqual(json.loads(revert_rate("--json", "--pattern", "oops", d).stdout)[0]["reverts"], 1)
+
+    def test_max_rate_exit_code(self):
+        d = make_repo(["Revert x", "a"])
+        self.assertEqual(revert_rate("--max-rate", "10", d).returncode, 1)
+        self.assertEqual(revert_rate("--max-rate", "90", d).returncode, 0)
+
+    def test_table_output_and_empty_repo(self):
+        d = make_repo(["a"])
+        out = revert_rate(d).stdout
+        self.assertIn("| Repository |", out); self.assertIn("0.0 %", out)
+
+    def test_not_a_repo_and_config_file(self):
+        d = make_repo(["Revert x"])
+        cfg = Path(tempfile.mkdtemp()) / "repos.json"
+        cfg.write_text(json.dumps({"alpha": str(d), "beta": "/nonexistent-path"}))
+        out = revert_rate("--config", cfg).stdout
+        self.assertIn("alpha", out); self.assertIn("not a git repository", out)
+
+    def test_days_window_excludes_old_commits(self):
+        d = Path(tempfile.mkdtemp()); git(d, "init", "-q", "-b", "main")
+        (d / "a").write_text("1"); git(d, "add", "-A")
+        git(d, "commit", "-q", "-m", "Revert old", env={"GIT_AUTHOR_DATE": "2001-01-01T00:00:00", "GIT_COMMITTER_DATE": "2001-01-01T00:00:00"})
+        self.assertEqual(json.loads(revert_rate("--json", "--days", "7", d).stdout)[0]["commits"], 0)
+
+    def test_usage_error(self):
+        self.assertEqual(revert_rate().returncode, 2)
+
+
+class Hook(unittest.TestCase):
+    def setUp(self):
+        self.repo = make_repo(["init"])
+        self.stub_dir = Path(tempfile.mkdtemp())
+        stub = self.stub_dir / "fake-gitleaks"
+        stub.write_text('#!/bin/sh\necho "$@" > "%s/args"\nexit "${FAKE_GITLEAKS_RC:-0}"\n' % self.stub_dir)
+        stub.chmod(0o755)
+        self.stub = str(stub)
+
+    def install(self, *args):
+        return subprocess.run(["bash", str(BIN / "install-gitleaks-hook"), *args, str(self.repo)], capture_output=True, text=True)
+
+    def commit(self, rc="0", **extra):
+        (self.repo / "new.txt").write_text(os.urandom(4).hex())
+        git(self.repo, "add", "-A")
+        return git(self.repo, "commit", "-q", "-m", "change", check=False, env={"GITLEAKS_BIN": self.stub, "FAKE_GITLEAKS_RC": rc, **extra})
+
+    def test_clean_commit_is_allowed_and_scans_staged_only(self):
+        self.assertEqual(self.install().returncode, 0)
+        self.assertEqual(self.commit("0").returncode, 0)
+        self.assertIn("git --staged", (self.stub_dir / "args").read_text())
+
+    def test_finding_blocks_commit(self):
+        self.install()
+        r = self.commit("1")
+        self.assertNotEqual(r.returncode, 0); self.assertIn("possible secret", r.stderr)
+        self.assertEqual(git(self.repo, "rev-list", "--count", "HEAD").stdout.strip(), "1")
+
+    def test_missing_gitleaks_warns_unless_required(self):
+        self.install()
+        r = self.commit("0", GITLEAKS_BIN="/nonexistent/gitleaks")
+        self.assertEqual(r.returncode, 0); self.assertIn("skipped", r.stderr)
+        r = self.commit("0", GITLEAKS_BIN="/nonexistent/gitleaks", GITLEAKS_HOOK_REQUIRED="1")
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_existing_hook_is_chained_and_install_is_idempotent(self):
+        hook = self.repo / ".git" / "hooks" / "pre-commit"
+        hook.write_text('#!/bin/sh\necho ran > "%s/chained-ran"\nexit "${CHAINED_RC:-0}"\n' % self.stub_dir); hook.chmod(0o755)
+        self.install(); self.install()
+        self.assertTrue((self.repo / ".git" / "hooks" / "pre-commit.chained").exists())
+        self.assertEqual(self.commit("0").returncode, 0)
+        self.assertTrue((self.stub_dir / "chained-ran").exists())
+        r = self.commit("0", CHAINED_RC="1")
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_uninstall_restores_previous_hook(self):
+        hook = self.repo / ".git" / "hooks" / "pre-commit"
+        hook.write_text("#!/bin/sh\nexit 0\n"); hook.chmod(0o755)
+        self.install(); self.assertEqual(self.install("--uninstall").returncode, 0)
+        self.assertNotIn("managed by git-quality-metrics", hook.read_text())
+        self.assertFalse((self.repo / ".git" / "hooks" / "pre-commit.chained").exists())
+
+    def test_honors_core_hooks_path(self):
+        hooks = self.repo / "my-hooks"; hooks.mkdir()
+        git(self.repo, "config", "core.hooksPath", str(hooks))
+        self.install()
+        self.assertTrue((hooks / "pre-commit").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

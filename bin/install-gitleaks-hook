@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# install-gitleaks-hook [--uninstall] [REPO]
+# Installs a pre-commit hook that runs `gitleaks git --staged` and blocks the commit on a finding.
+#  - Chains an existing pre-commit hook (kept as pre-commit.chained and run first). Idempotent.
+#  - Honors core.hooksPath. If gitleaks is missing the hook warns and lets the commit pass,
+#    unless GITLEAKS_HOOK_REQUIRED=1. GITLEAKS_BIN overrides the executable.
+set -euo pipefail
+MARK="# managed by git-quality-metrics: gitleaks-pre-commit"
+UNINSTALL=0
+if [ "${1:-}" = "--uninstall" ]; then UNINSTALL=1; shift; fi
+REPO="${1:-.}"
+HOOKS=$(cd "$REPO" && cd "$(git rev-parse --show-toplevel)" && git rev-parse --path-format=absolute --git-path hooks)
+HOOK="$HOOKS/pre-commit"; CHAINED="$HOOKS/pre-commit.chained"
+mkdir -p "$HOOKS"
+if [ "$UNINSTALL" = 1 ]; then
+  if [ -f "$HOOK" ] && grep -qF "$MARK" "$HOOK"; then
+    rm -f -- "$HOOK" 2>/dev/null || mv -f "$HOOK" "$HOOK.removed"
+    [ -f "$CHAINED" ] && mv "$CHAINED" "$HOOK"
+    echo "uninstalled"
+  else
+    echo "not installed"
+  fi
+  exit 0
+fi
+if [ -f "$HOOK" ] && ! grep -qF "$MARK" "$HOOK"; then
+  [ -e "$CHAINED" ] && { echo "refusing: $CHAINED already exists" >&2; exit 1; }
+  mv "$HOOK" "$CHAINED"; chmod +x "$CHAINED"
+fi
+cat > "$HOOK" <<'HOOK'
+#!/bin/sh
+# managed by git-quality-metrics: gitleaks-pre-commit
+HERE=$(dirname "$0")
+if [ -x "$HERE/pre-commit.chained" ]; then "$HERE/pre-commit.chained" "$@" || exit $?; fi
+GL="${GITLEAKS_BIN:-gitleaks}"
+if ! command -v "$GL" >/dev/null 2>&1; then
+  echo "gitleaks is not installed: secret scan skipped" >&2
+  [ "${GITLEAKS_HOOK_REQUIRED:-0}" = 1 ] && exit 1
+  exit 0
+fi
+"$GL" git --staged --no-banner --redact -v >&2 || {
+  echo "gitleaks: a possible secret is staged. Review it; do not bypass with --no-verify." >&2
+  exit 1
+}
+HOOK
+chmod +x "$HOOK"
+echo "installed: $HOOK"

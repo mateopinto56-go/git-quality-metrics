@@ -1,0 +1,48 @@
+[English](README.md) | Español
+
+# git-quality-metrics
+
+Dos herramientas de git pequeñas y sin dependencias para mantener honesta una base de código.
+
+- `bin/revert-rate`: la proporción de commits que **deshacen trabajo previo** (revert, rollback, back out, undo y palabras comunes en español), por repositorio, en los últimos N días y en todas las ramas. Una tasa creciente es una señal barata de cambios apresurados o de baja calidad. Solo lectura; tabla markdown o JSON; `--max-rate` la convierte en una puerta de CI.
+- `bin/install-gitleaks-hook`: instala un hook `pre-commit` que ejecuta [`gitleaks git --staged`](https://github.com/gitleaks/gitleaks) y bloquea el commit si hay un secreto preparado. Encadena cualquier pre-commit existente, es idempotente, respeta `core.hooksPath` y se quita con `--uninstall`.
+
+## Instalación
+
+```sh
+git clone <este repositorio> && cd git-quality-metrics && chmod +x bin/*
+export PATH="$PWD/bin:$PATH"
+```
+
+Python 3.8+ y git. El hook necesita `gitleaks` instalado (si falta, avisa y deja pasar el commit, salvo con `GITLEAKS_HOOK_REQUIRED=1`).
+
+## Ejemplo
+
+```sh
+revert-rate --days 14 ~/code/my-app ~/code/my-library
+revert-rate --config examples/repos.example.json --max-rate 15   # sale 1 si algún repo pasa del 15 %
+install-gitleaks-hook ~/code/my-app
+install-gitleaks-hook --uninstall ~/code/my-app
+```
+
+Salida de ejemplo:
+
+```
+| Repository | Commits (14 d) | Reverts | Rate |
+| --- | --- | --- | --- |
+| my-app | 42 | 3 | 7.1 % |
+```
+
+## Límites
+
+`revert-rate` lee solo el **asunto** de los commits; una reversión con un asunto sin relación no se cuenta, y un asunto que solo menciona «undo» sí. Usa `--pattern` para adaptarlo. El hook solo analiza lo preparado y se puede saltar con `git commit --no-verify`; ejecuta también `gitleaks` en CI.
+
+## Pruebas
+
+```sh
+bash tests/run.sh
+```
+
+## Licencia
+
+MIT, ver [LICENSE](LICENSE).

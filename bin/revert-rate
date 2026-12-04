@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""revert-rate: share of commits that undo earlier work, per repository. Read-only, no network.
+
+  revert-rate [--days 7] [--config repos.json] [--pattern REGEX] [--max-rate PCT] [--json] [REPO_PATH ...]
+
+A high revert rate is a cheap signal of low-quality or rushed changes. For every repository it counts,
+over the last N days and across all branches, the commits whose subject matches the pattern
+(default: revert, rollback, back out, undo; plus common Spanish words), against all commits.
+Repositories come from the arguments and/or a JSON file {"name": "/path/to/repo", ...}.
+Exit codes: 0 ok; 1 a repository is above --max-rate; 2 usage error.
+"""
+import argparse, json, os, re, subprocess, sys
+
+DEFAULT_PATTERN = r"\b(revert(s|ed|ing)?|roll(ed)? ?back|back(ed)? out|undo(es|ne)?|revertir|revierte|deshace|vuelta atr[aá]s)\b"
+
+
+def commit_subjects(path, days):
+    r = subprocess.run(["git", "-C", path, "log", "--all", "--since=%d days ago" % days, "--pretty=%s"],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        return None
+    return [l for l in r.stdout.splitlines() if l.strip()]
+
+
+def measure(repos, days, pattern):
+    rx = re.compile(pattern, re.I)
+    rows = []
+    for name, path in repos.items():
+        subjects = commit_subjects(path, days)
+        if subjects is None:
+            rows.append({"name": name, "error": "not a git repository"})
+            continue
+        n = len(subjects)
+        rev = sum(1 for s in subjects if rx.search(s))
+        rows.append({"name": name, "commits": n, "reverts": rev, "rate": (100.0 * rev / n) if n else None})
+    return rows
+
+
+def render(rows, days):
+    out = ["| Repository | Commits (%d d) | Reverts | Rate |" % days, "| --- | --- | --- | --- |"]
+    for r in rows:
+        if "error" in r:
+            out.append("| %s | %s | - | - |" % (r["name"], r["error"]))
+        else:
+            out.append("| %s | %d | %d | %s |" % (r["name"], r["commits"], r["reverts"], "-" if r["rate"] is None else "%.1f %%" % r["rate"]))
+    return "\n".join(out)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="revert-rate", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("repos", nargs="*")
+    ap.add_argument("--days", type=int, default=7)
+    ap.add_argument("--config")
+    ap.add_argument("--pattern", default=DEFAULT_PATTERN)
+    ap.add_argument("--max-rate", type=float)
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    repos = {}
+    if a.config:
+        with open(a.config) as fh:
+            repos.update(json.load(fh))
+    for p in a.repos:
+        repos[os.path.basename(os.path.abspath(p))] = p
+    if not repos:
+        ap.error("give at least one repository path or --config")
+    rows = measure(repos, a.days, a.pattern)
+    print(json.dumps(rows, indent=2) if a.json else render(rows, a.days))
+    if a.max_rate is not None and any(r.get("rate") is not None and r["rate"] > a.max_rate for r in rows):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
