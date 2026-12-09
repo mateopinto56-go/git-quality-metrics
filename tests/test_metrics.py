@@ -60,6 +60,18 @@ class RevertRate(unittest.TestCase):
         git(d, "commit", "-q", "-m", "Revert old", env={"GIT_AUTHOR_DATE": "2001-01-01T00:00:00", "GIT_COMMITTER_DATE": "2001-01-01T00:00:00"})
         self.assertEqual(json.loads(revert_rate("--json", "--days", "7", d).stdout)[0]["commits"], 0)
 
+    def test_non_utf8_subject_does_not_crash(self):
+        # fake `git` that prints a Latin-1 subject, so no real repository is needed
+        stub_dir = Path(tempfile.mkdtemp())
+        stub = stub_dir / "git"
+        stub.write_text('#!/bin/sh\nprintf "caf\\351 revert\\nok\\n"\n'); stub.chmod(0o755)
+        r = subprocess.run([sys.executable, str(BIN / "revert-rate"), "--json", "x"], capture_output=True, text=True,
+                           env={**os.environ, "PATH": str(stub_dir) + os.pathsep + os.environ["PATH"]})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        row = json.loads(r.stdout)[0]
+        self.assertEqual((row["commits"], row["reverts"]), (2, 1))
+
     def test_usage_error(self):
         self.assertEqual(revert_rate().returncode, 2)
 
