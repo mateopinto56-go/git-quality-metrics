@@ -16,7 +16,7 @@ DEFAULT_PATTERN = r"\b(revert(s|ed|ing)?|roll(ed)? ?back|back(ed)? out|undo(es|n
 
 def commit_subjects(path, days):
     r = subprocess.run(["git", "-C", path, "log", "--all", "--since=%d days ago" % days, "--pretty=%s"],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         return None
     return [l for l in r.stdout.splitlines() if l.strip()]
