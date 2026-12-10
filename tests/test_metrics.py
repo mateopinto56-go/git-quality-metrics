@@ -60,6 +60,17 @@ class RevertRate(unittest.TestCase):
         git(d, "commit", "-q", "-m", "Revert old", env={"GIT_AUTHOR_DATE": "2001-01-01T00:00:00", "GIT_COMMITTER_DATE": "2001-01-01T00:00:00"})
         self.assertEqual(json.loads(revert_rate("--json", "--days", "7", d).stdout)[0]["commits"], 0)
 
+    def test_empty_subject_commit_is_counted(self):
+        d = Path(tempfile.mkdtemp()); git(d, "init", "-q", "-b", "main")
+        (d / "a").write_text("1"); git(d, "add", "-A")
+        git(d, "commit", "-q", "--allow-empty-message", "-m", "")
+        (d / "b").write_text("2"); git(d, "add", "-A")
+        git(d, "commit", "-q", "-m", "Revert x")
+        rows = json.loads(revert_rate("--json", d).stdout)
+        self.assertEqual(rows[0]["commits"], 2)
+        self.assertEqual(rows[0]["reverts"], 1)
+        self.assertAlmostEqual(rows[0]["rate"], 50.0)
+
     def test_usage_error(self):
         self.assertEqual(revert_rate().returncode, 2)
 

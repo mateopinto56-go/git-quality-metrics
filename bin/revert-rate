@@ -19,7 +19,7 @@ def commit_subjects(path, days):
                        capture_output=True, text=True)
     if r.returncode != 0:
         return None
-    return [l for l in r.stdout.splitlines() if l.strip()]
+    return r.stdout.splitlines()
 
 
 def measure(repos, days, pattern):
