@@ -4,7 +4,7 @@
 
 Dos herramientas de git pequeñas y sin dependencias para mantener honesta una base de código.
 
-- `bin/revert-rate`: la proporción de commits que **deshacen trabajo previo** (revert, rollback, back out, undo y palabras comunes en español), por repositorio, en los últimos N días y en todas las ramas. Una tasa creciente es una señal barata de cambios apresurados o de baja calidad. Solo lectura; tabla markdown o JSON; `--max-rate` la convierte en una puerta de CI.
+- `bin/revert-rate`: la proporción de commits que **deshacen trabajo previo** (revert, rollback, back out, undo y palabras comunes en español), por repositorio, en los últimos N días y en todas las ramas. Una tasa creciente es una señal barata de cambios apresurados o de baja calidad. Solo lectura; tabla markdown o JSON; `--max-rate` la convierte en una puerta de CI. Una ruta que no es un repositorio git legible aparece en la salida y sale con 2, con o sin `--max-rate`.
 - `bin/install-gitleaks-hook`: instala un hook `pre-commit` que ejecuta [`gitleaks git --staged`](https://github.com/gitleaks/gitleaks) y bloquea el commit si hay un secreto preparado. Encadena cualquier pre-commit existente, es idempotente, respeta `core.hooksPath` y se quita con `--uninstall`.
 
 ## Instalación
@@ -20,7 +20,7 @@ Python 3.8+ y git. El hook necesita `gitleaks` instalado (si falta, avisa y deja
 
 ```sh
 revert-rate --days 14 ~/code/my-app ~/code/my-library
-revert-rate --config examples/repos.example.json --max-rate 15   # sale 1 si algún repo pasa del 15 %
+revert-rate --config examples/repos.example.json --max-rate 15   # sale 1 si algún repo pasa del 15 %, 2 si uno no se puede leer
 install-gitleaks-hook ~/code/my-app
 install-gitleaks-hook --uninstall ~/code/my-app
 ```
