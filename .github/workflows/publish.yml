@@ -38,7 +38,7 @@ jobs:
           IMAGE: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
         run: |
           docker run --rm "$IMAGE" --help
-          d=$(mktemp -d); git init -q "$d"; git -C "$d" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "Revert x"
+          d=$(mktemp -d); chmod 755 "$d"; git init -q "$d";  git -C "$d" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "Revert x"
           out=$(docker run --rm -v "$d:/repo:ro" "$IMAGE" /repo --days 30)
           case "$out" in *"| repo |"*) ;; *) echo "$out"; exit 1;; esac
       - uses: docker/login-action@v3
