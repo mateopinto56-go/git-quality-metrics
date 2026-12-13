@@ -37,6 +37,11 @@ class RevertRate(unittest.TestCase):
         d = make_repo(["oops", "fine"])
         self.assertEqual(json.loads(revert_rate("--json", "--pattern", "oops", d).stdout)[0]["reverts"], 1)
 
+    def test_invalid_pattern_is_a_usage_error(self):
+        r = revert_rate("--pattern", "(", make_repo(["a"]))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("invalid --pattern", r.stderr); self.assertNotIn("Traceback", r.stderr)
+
     def test_max_rate_exit_code(self):
         d = make_repo(["Revert x", "a"])
         self.assertEqual(revert_rate("--max-rate", "10", d).returncode, 1)

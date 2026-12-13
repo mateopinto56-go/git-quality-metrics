@@ -22,8 +22,7 @@ def commit_subjects(path, days):
     return r.stdout.splitlines()
 
 
-def measure(repos, days, pattern):
-    rx = re.compile(pattern, re.I)
+def measure(repos, days, rx):
     rows = []
     for name, path in repos.items():
         subjects = commit_subjects(path, days)
@@ -68,6 +67,10 @@ def main(argv=None):
     ap.add_argument("--max-rate", type=float)
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
+    try:
+        rx = re.compile(a.pattern, re.I)
+    except re.error as e:
+        ap.error("invalid --pattern: %s" % e)
     repos = {}
     if a.config:
         repos.update(load_config(ap, a.config))
@@ -75,7 +78,7 @@ def main(argv=None):
         repos[os.path.basename(os.path.abspath(p))] = p
     if not repos:
         ap.error("give at least one repository path or --config")
-    rows = measure(repos, a.days, a.pattern)
+    rows = measure(repos, a.days, rx)
     print(json.dumps(rows, indent=2) if a.json else render(rows, a.days))
     if a.max_rate is not None and any(r.get("rate") is not None and r["rate"] > a.max_rate for r in rows):
         return 1
