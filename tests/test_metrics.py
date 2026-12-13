@@ -37,6 +37,20 @@ class RevertRate(unittest.TestCase):
         d = make_repo(["oops", "fine"])
         self.assertEqual(json.loads(revert_rate("--json", "--pattern", "oops", d).stdout)[0]["reverts"], 1)
 
+    def test_invalid_pattern_is_a_usage_error(self):
+        r = revert_rate("--pattern", "(", make_repo(["a"]))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("invalid --pattern", r.stderr); self.assertNotIn("Traceback", r.stderr)
+
+    def test_same_directory_name_keeps_both_repos(self):
+        a, b = Path(tempfile.mkdtemp()) / "app", Path(tempfile.mkdtemp()) / "app"
+        for d in (a, b):
+            d.mkdir(); git(d, "init", "-q", "-b", "main")
+        rows = json.loads(revert_rate("--json", a, b).stdout)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["name"], "app")
+        self.assertNotEqual(rows[0]["name"], rows[1]["name"])
+
     def test_max_rate_exit_code(self):
         d = make_repo(["Revert x", "a"])
         self.assertEqual(revert_rate("--max-rate", "10", d).returncode, 1)
@@ -51,8 +65,22 @@ class RevertRate(unittest.TestCase):
         d = make_repo(["Revert x"])
         cfg = Path(tempfile.mkdtemp()) / "repos.json"
         cfg.write_text(json.dumps({"alpha": str(d), "beta": "/nonexistent-path"}))
-        out = revert_rate("--config", cfg).stdout
-        self.assertIn("alpha", out); self.assertIn("not a git repository", out)
+        r = revert_rate("--config", cfg)
+        self.assertIn("alpha", r.stdout); self.assertIn("not a git repository", r.stdout)
+        self.assertEqual(r.returncode, 2)
+
+    def test_unreadable_repo_fails_max_rate_gate(self):
+        d = make_repo(["a"])
+        self.assertEqual(revert_rate("--max-rate", "0", d, tempfile.mkdtemp()).returncode, 2)
+
+    def test_bad_config_is_a_usage_error(self):
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "bad.json").write_text("{bad")
+        (tmp / "list.json").write_text("[1, 2]")
+        for cfg in (tmp / "missing.json", tmp / "bad.json", tmp / "list.json"):
+            r = revert_rate("--config", cfg)
+            self.assertEqual(r.returncode, 2, cfg)
+            self.assertNotIn("Traceback", r.stderr)
 
     def test_days_window_excludes_old_commits(self):
         d = Path(tempfile.mkdtemp()); git(d, "init", "-q", "-b", "main")
@@ -138,6 +166,16 @@ class Hook(unittest.TestCase):
         self.install(); self.assertEqual(self.install("--uninstall").returncode, 0)
         self.assertNotIn("managed by git-quality-metrics", hook.read_text())
         self.assertFalse((self.repo / ".git" / "hooks" / "pre-commit.chained").exists())
+
+    def test_help_unknown_option_and_plain_directory(self):
+        run = lambda *a: subprocess.run(["bash", str(BIN / "install-gitleaks-hook"), *map(str, a)], capture_output=True, text=True)
+        for flag in ("--help", "-h"):
+            r = run(flag)
+            self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("install-gitleaks-hook", r.stdout)
+        self.assertEqual(run("--bogus", self.repo).returncode, 2)
+        r = run(tempfile.mkdtemp())
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1); self.assertIn("not a git repository", r.stderr)
 
     def test_honors_core_hooks_path(self):
         hooks = self.repo / "my-hooks"; hooks.mkdir()

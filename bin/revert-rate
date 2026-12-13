@@ -7,7 +7,8 @@ A high revert rate is a cheap signal of low-quality or rushed changes. For every
 over the last N days and across all branches, the commits whose subject matches the pattern
 (default: revert, rollback, back out, undo; plus common Spanish words), against all commits.
 Repositories come from the arguments and/or a JSON file {"name": "/path/to/repo", ...}.
-Exit codes: 0 ok; 1 a repository is above --max-rate; 2 usage error.
+Exit codes: 0 ok; 1 a repository is above --max-rate; 2 usage error, or a repository could not be read
+(the table is still printed; this applies with or without --max-rate, so a wrong path never passes a gate).
 """
 import argparse, json, os, re, subprocess, sys
 
@@ -22,8 +23,7 @@ def commit_subjects(path, days):
     return r.stdout.splitlines()
 
 
-def measure(repos, days, pattern):
-    rx = re.compile(pattern, re.I)
+def measure(repos, days, rx):
     rows = []
     for name, path in repos.items():
         subjects = commit_subjects(path, days)
@@ -46,6 +46,19 @@ def render(rows, days):
     return "\n".join(out)
 
 
+def load_config(ap, path):
+    try:
+        with open(path) as fh:
+            data = json.load(fh)
+    except OSError as e:
+        ap.error("cannot read --config %s: %s" % (path, e.strerror))
+    except ValueError as e:
+        ap.error("--config %s is not valid JSON: %s" % (path, e))
+    if not isinstance(data, dict) or not all(isinstance(v, str) for v in data.values()):
+        ap.error('--config %s must be an object {"name": "/path/to/repo", ...}' % path)
+    return data
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="revert-rate", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("repos", nargs="*")
@@ -55,16 +68,27 @@ def main(argv=None):
     ap.add_argument("--max-rate", type=float)
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
+    try:
+        rx = re.compile(a.pattern, re.I)
+    except re.error as e:
+        ap.error("invalid --pattern: %s" % e)
     repos = {}
     if a.config:
-        with open(a.config) as fh:
-            repos.update(json.load(fh))
+        repos.update(load_config(ap, a.config))
     for p in a.repos:
-        repos[os.path.basename(os.path.abspath(p))] = p
+        full = os.path.abspath(p)
+        name = os.path.basename(full)
+        if name in repos:  # same directory name: add the parent, then fall back to the path as given
+            name = os.path.join(os.path.basename(os.path.dirname(full)), name)
+        if name in repos:
+            name = p
+        repos[name] = p
     if not repos:
         ap.error("give at least one repository path or --config")
-    rows = measure(repos, a.days, a.pattern)
+    rows = measure(repos, a.days, rx)
     print(json.dumps(rows, indent=2) if a.json else render(rows, a.days))
+    if any("error" in r for r in rows):
+        return 2
     if a.max_rate is not None and any(r.get("rate") is not None and r["rate"] > a.max_rate for r in rows):
         return 1
     return 0
