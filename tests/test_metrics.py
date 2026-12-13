@@ -167,6 +167,16 @@ class Hook(unittest.TestCase):
         self.assertNotIn("managed by git-quality-metrics", hook.read_text())
         self.assertFalse((self.repo / ".git" / "hooks" / "pre-commit.chained").exists())
 
+    def test_help_unknown_option_and_plain_directory(self):
+        run = lambda *a: subprocess.run(["bash", str(BIN / "install-gitleaks-hook"), *map(str, a)], capture_output=True, text=True)
+        for flag in ("--help", "-h"):
+            r = run(flag)
+            self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("install-gitleaks-hook", r.stdout)
+        self.assertEqual(run("--bogus", self.repo).returncode, 2)
+        r = run(tempfile.mkdtemp())
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1); self.assertIn("not a git repository", r.stderr)
+
     def test_honors_core_hooks_path(self):
         hooks = self.repo / "my-hooks"; hooks.mkdir()
         git(self.repo, "config", "core.hooksPath", str(hooks))
