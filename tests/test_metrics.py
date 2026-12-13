@@ -42,6 +42,15 @@ class RevertRate(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("invalid --pattern", r.stderr); self.assertNotIn("Traceback", r.stderr)
 
+    def test_same_directory_name_keeps_both_repos(self):
+        a, b = Path(tempfile.mkdtemp()) / "app", Path(tempfile.mkdtemp()) / "app"
+        for d in (a, b):
+            d.mkdir(); git(d, "init", "-q", "-b", "main")
+        rows = json.loads(revert_rate("--json", a, b).stdout)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["name"], "app")
+        self.assertNotEqual(rows[0]["name"], rows[1]["name"])
+
     def test_max_rate_exit_code(self):
         d = make_repo(["Revert x", "a"])
         self.assertEqual(revert_rate("--max-rate", "10", d).returncode, 1)
