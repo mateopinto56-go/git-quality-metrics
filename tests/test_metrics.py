@@ -65,8 +65,13 @@ class RevertRate(unittest.TestCase):
         d = make_repo(["Revert x"])
         cfg = Path(tempfile.mkdtemp()) / "repos.json"
         cfg.write_text(json.dumps({"alpha": str(d), "beta": "/nonexistent-path"}))
-        out = revert_rate("--config", cfg).stdout
-        self.assertIn("alpha", out); self.assertIn("not a git repository", out)
+        r = revert_rate("--config", cfg)
+        self.assertIn("alpha", r.stdout); self.assertIn("not a git repository", r.stdout)
+        self.assertEqual(r.returncode, 2)
+
+    def test_unreadable_repo_fails_max_rate_gate(self):
+        d = make_repo(["a"])
+        self.assertEqual(revert_rate("--max-rate", "0", d, tempfile.mkdtemp()).returncode, 2)
 
     def test_bad_config_is_a_usage_error(self):
         tmp = Path(tempfile.mkdtemp())
