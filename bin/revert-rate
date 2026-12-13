@@ -75,7 +75,13 @@ def main(argv=None):
     if a.config:
         repos.update(load_config(ap, a.config))
     for p in a.repos:
-        repos[os.path.basename(os.path.abspath(p))] = p
+        full = os.path.abspath(p)
+        name = os.path.basename(full)
+        if name in repos:  # same directory name: add the parent, then fall back to the path as given
+            name = os.path.join(os.path.basename(os.path.dirname(full)), name)
+        if name in repos:
+            name = p
+        repos[name] = p
     if not repos:
         ap.error("give at least one repository path or --config")
     rows = measure(repos, a.days, rx)
