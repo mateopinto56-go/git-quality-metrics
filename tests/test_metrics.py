@@ -54,6 +54,15 @@ class RevertRate(unittest.TestCase):
         out = revert_rate("--config", cfg).stdout
         self.assertIn("alpha", out); self.assertIn("not a git repository", out)
 
+    def test_bad_config_is_a_usage_error(self):
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "bad.json").write_text("{bad")
+        (tmp / "list.json").write_text("[1, 2]")
+        for cfg in (tmp / "missing.json", tmp / "bad.json", tmp / "list.json"):
+            r = revert_rate("--config", cfg)
+            self.assertEqual(r.returncode, 2, cfg)
+            self.assertNotIn("Traceback", r.stderr)
+
     def test_days_window_excludes_old_commits(self):
         d = Path(tempfile.mkdtemp()); git(d, "init", "-q", "-b", "main")
         (d / "a").write_text("1"); git(d, "add", "-A")

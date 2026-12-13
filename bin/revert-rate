@@ -46,6 +46,19 @@ def render(rows, days):
     return "\n".join(out)
 
 
+def load_config(ap, path):
+    try:
+        with open(path) as fh:
+            data = json.load(fh)
+    except OSError as e:
+        ap.error("cannot read --config %s: %s" % (path, e.strerror))
+    except ValueError as e:
+        ap.error("--config %s is not valid JSON: %s" % (path, e))
+    if not isinstance(data, dict) or not all(isinstance(v, str) for v in data.values()):
+        ap.error('--config %s must be an object {"name": "/path/to/repo", ...}' % path)
+    return data
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="revert-rate", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("repos", nargs="*")
@@ -57,8 +70,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     repos = {}
     if a.config:
-        with open(a.config) as fh:
-            repos.update(json.load(fh))
+        repos.update(load_config(ap, a.config))
     for p in a.repos:
         repos[os.path.basename(os.path.abspath(p))] = p
     if not repos:
