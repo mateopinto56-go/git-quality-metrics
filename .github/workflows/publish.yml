@@ -6,26 +6,19 @@ permissions:
   contents: read
 jobs:
   test:
+    # Builds, tests and saves the image without any write permission.
     runs-on: ubuntu-latest
+    outputs:
+      tags: ${{ steps.meta.outputs.tags }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: bash tests/run.sh
-  image:
-    needs: test
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: docker/metadata-action@v5
+      - uses: docker/metadata-action@v6
         id: meta
         with:
           flavor: latest=false
@@ -33,8 +26,7 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-      - uses: docker/build-push-action@v6
-        id: build
+      - uses: docker/build-push-action@v7
         with:
           context: .
           load: true
@@ -44,15 +36,36 @@ jobs:
         env:
           IMAGE: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
         run: |
+          set -e
           docker run --rm "$IMAGE" --help
-          d=$(mktemp -d); chmod 755 "$d"; git init -q "$d";  git -C "$d" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "Revert x"
+          d=$(mktemp -d); chmod 755 "$d"; git init -q "$d"; git -C "$d" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "Revert x"
           out=$(docker run --rm -v "$d:/repo:ro" "$IMAGE" /repo --days 30)
-          case "$out" in *"| repo |"*) ;; *) echo "$out"; exit 1;; esac
-      - uses: docker/login-action@v3
+          case "$out" in *"| repo | 1 | 1 |"*) ;; *) echo "$out"; exit 1;; esac
+      - name: Save the tested image
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: docker save -o "$RUNNER_TEMP/image.tar" $TAGS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image
+          path: ${{ runner.temp }}/image.tar
+  publish:
+    # Pushes the image that passed the tests: no checkout, no rebuild, no tests here.
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: image
+      - run: docker load -i image.tar
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Push the tested image
-        run: |
-          for t in ${{ join(fromJSON(steps.meta.outputs.json).tags, ' ') }}; do docker push "$t"; done
+        env:
+          TAGS: ${{ needs.test.outputs.tags }}
+        run: for t in $TAGS; do docker push "$t"; done
