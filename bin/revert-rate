@@ -65,6 +65,8 @@ def load_config(ap, path):
 
 
 def main(argv=None):
+    for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE"):
+        os.environ.pop(k, None)  # Git sets them for its hooks, and they win over the paths given here
     ap = argparse.ArgumentParser(prog="revert-rate", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("repos", nargs="*")
     ap.add_argument("--days", type=int, default=7)
