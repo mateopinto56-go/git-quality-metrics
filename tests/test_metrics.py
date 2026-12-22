@@ -209,6 +209,14 @@ class Hook(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertFalse((self.repo / ".git" / "hooks" / "pre-commit").exists())
 
+    def test_disabled_hook_stays_disabled_after_install(self):
+        hook = self.repo / ".git" / "hooks" / "pre-commit"
+        hook.write_text("#!/bin/sh\nexit 1\n"); hook.chmod(0o644)
+        self.install()
+        self.assertEqual(self.commit("0").returncode, 0)
+        self.install("--uninstall")
+        self.assertFalse(os.access(hook, os.X_OK))
+
 
 if __name__ == "__main__":
     unittest.main()

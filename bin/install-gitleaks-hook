@@ -34,7 +34,7 @@ if [ "$UNINSTALL" = 1 ]; then
 fi
 if [ -f "$HOOK" ] && ! grep -qF "$MARK" "$HOOK"; then
   [ -e "$CHAINED" ] && { echo "refusing: $CHAINED already exists" >&2; exit 1; }
-  mv "$HOOK" "$CHAINED"; chmod +x "$CHAINED"
+  mv "$HOOK" "$CHAINED"
 fi
 cat > "$HOOK" <<'HOOK'
 #!/bin/sh
