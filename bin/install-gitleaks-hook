@@ -5,7 +5,7 @@
 #  - Honors core.hooksPath. If gitleaks is missing the hook warns and lets the commit pass,
 #    unless GITLEAKS_HOOK_REQUIRED=1. GITLEAKS_BIN overrides the executable.
 #  - Refuses on Husky 9 (core.hooksPath ending in /_) and prints the line to add to its pre-commit.
-#  - Refuses if core.hooksPath is a folder outside REPO or one set for all repositories: the hook would run in
+#  - Refuses if core.hooksPath is a folder outside REPO or an absolute path set for all repositories: the hook would run in
 #    every repository that uses it. --shared installs there anyway.
 set -euo pipefail
 MARK="# managed by git-quality-metrics: gitleaks-pre-commit"
