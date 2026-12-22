@@ -54,6 +54,11 @@ class RevertRate(unittest.TestCase):
         git(d, "config", "i18n.logOutputEncoding", "ISO-8859-1")
         self.assertEqual(json.loads(revert_rate("--json", d).stdout)[0]["reverts"], 1)
 
+    def test_line_separator_in_subject_is_one_commit(self):
+        d = make_repo(["Revert x\u2028second part", "a\x0cb", "c\rd"])
+        rows = json.loads(revert_rate("--json", d).stdout)
+        self.assertEqual((rows[0]["commits"], rows[0]["reverts"]), (3, 1))
+
     def test_custom_pattern(self):
         d = make_repo(["oops", "fine"])
         self.assertEqual(json.loads(revert_rate("--json", "--pattern", "oops", d).stdout)[0]["reverts"], 1)

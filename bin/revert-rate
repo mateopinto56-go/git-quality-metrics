@@ -17,10 +17,11 @@ DEFAULT_PATTERN = r"\b(revert(s|ed|ing)?|roll(s|ed|ing)? ?back|back(s|ed|ing)? o
 
 def commit_subjects(path, days):
     r = subprocess.run(["git", "-C", path, "log", "--exclude=refs/stash", "--exclude=refs/notes/*", "--all", "--since=%d days ago" % days, "--no-show-signature", "--encoding=UTF-8", "--pretty=%s"],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+                       capture_output=True)
     if r.returncode != 0:
         return None
-    return r.stdout.splitlines()
+    # only "\n" ends a commit: splitlines() and text mode would also split on \r, form feeds, U+2028, etc.
+    return r.stdout.decode("utf-8", "replace").split("\n")[:-1]
 
 
 def measure(repos, days, rx):
