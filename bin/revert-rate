@@ -35,6 +35,8 @@ def measure(repos, days, rx):
         # empty at the root of a repository
         if subprocess.run(["git", "-C", path, "rev-parse", "--show-prefix"], capture_output=True).stdout.strip():
             print("revert-rate: warning: %s is a folder inside a repository; its row counts the whole repository" % name, file=sys.stderr)
+        if subprocess.run(["git", "-C", path, "rev-parse", "--is-shallow-repository"], capture_output=True).stdout.strip() == b"true":
+            print("revert-rate: warning: %s is a shallow clone; only the commits that were fetched are counted" % name, file=sys.stderr)
         n = len(subjects)
         rev = sum(1 for s in subjects if rx.search(s))
         rows.append({"name": name, "commits": n, "reverts": rev, "rate": (100.0 * rev / n) if n else None})
