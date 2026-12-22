@@ -95,6 +95,25 @@ class RevertRate(unittest.TestCase):
         self.assertIn("alpha", r.stdout); self.assertIn("not a git repository", r.stdout)
         self.assertEqual(r.returncode, 2)
 
+    def test_folder_inside_a_repository_gives_a_warning(self):
+        d = make_repo(["a"]); (d / "sub").mkdir()
+        r = revert_rate("--json", d, d / "sub")
+        self.assertEqual(r.returncode, 0); self.assertEqual([x["commits"] for x in json.loads(r.stdout)], [1, 1])
+        self.assertEqual(r.stderr.count("whole repository"), 1, r.stderr); self.assertIn("sub is a folder inside", r.stderr)
+
+    def test_a_git_dir_in_the_environment_is_ignored(self):
+        other, d = make_repo(["a", "b", "c"]), make_repo(["Revert x"])
+        with unittest.mock.patch.dict(os.environ, GIT_DIR=str(other / ".git")):  # Git sets it for its hooks
+            rows = json.loads(revert_rate("--json", d).stdout)
+        self.assertEqual((rows[0]["commits"], rows[0]["reverts"]), (1, 1))
+
+    def test_shallow_clone_gives_a_warning(self):
+        d = make_repo(["Revert x", "a"]); clone = Path(tempfile.mkdtemp()) / "clone"
+        git(d, "clone", "-q", "--depth", "1", d.as_uri(), str(clone))
+        r = revert_rate("--json", "--max-rate", "10", clone)
+        self.assertEqual(json.loads(r.stdout)[0]["commits"], 1); self.assertIn("shallow clone", r.stderr)
+        self.assertNotIn("shallow clone", revert_rate("--json", d).stderr)
+
     def test_unreadable_repo_fails_max_rate_gate(self):
         d = make_repo(["a"])
         self.assertEqual(revert_rate("--max-rate", "0", d, tempfile.mkdtemp()).returncode, 2)
@@ -206,6 +225,12 @@ class Hook(unittest.TestCase):
             r = self.commit("0", FAKE_GITLEAKS_VERSION=version)
             self.assertNotEqual(r.returncode, 0, repr(version)); self.assertIn("8.20.0", r.stderr)
             secret.unlink()
+
+    def test_a_git_dir_in_the_environment_does_not_change_the_repository(self):
+        other = make_repo(["init"])
+        with unittest.mock.patch.dict(os.environ, GIT_DIR=str(other / ".git")):
+            self.assertEqual(self.install().returncode, 0)
+        self.assertFalse((other / ".git" / "hooks" / "pre-commit").exists()); self.assertTrue((self.repo / ".git" / "hooks" / "pre-commit").exists())
 
     def test_missing_gitleaks_warns_unless_required(self):
         self.install()

@@ -9,7 +9,7 @@ over the last N days and across all branches, the commits whose subject matches 
 Repositories come from the arguments and/or a JSON file {"name": "/path/to/repo", ...}.
 Exit codes: 0 ok; 1 a repository is above --max-rate; 2 usage error, or a repository could not be read
 (the table is still printed; this applies with or without --max-rate). A folder inside another repository
-measures that outer repository, so give the repository root.
+measures that outer repository and prints a warning, so give the repository root.
 """
 import argparse, json, os, re, subprocess, sys
 
@@ -32,6 +32,11 @@ def measure(repos, days, rx):
         if subjects is None:
             rows.append({"name": name, "error": "not a git repository"})
             continue
+        # empty at the root of a repository
+        if subprocess.run(["git", "-C", path, "rev-parse", "--show-prefix"], capture_output=True).stdout.strip():
+            print("revert-rate: warning: %s is a folder inside a repository; its row counts the whole repository" % name, file=sys.stderr)
+        if subprocess.run(["git", "-C", path, "rev-parse", "--is-shallow-repository"], capture_output=True).stdout.strip() == b"true":
+            print("revert-rate: warning: %s is a shallow clone; only the commits that were fetched are counted" % name, file=sys.stderr)
         n = len(subjects)
         rev = sum(1 for s in subjects if rx.search(s))
         rows.append({"name": name, "commits": n, "reverts": rev, "rate": (100.0 * rev / n) if n else None})
@@ -62,6 +67,8 @@ def load_config(ap, path):
 
 
 def main(argv=None):
+    for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE"):
+        os.environ.pop(k, None)  # Git sets them for its hooks, and they win over the paths given here
     ap = argparse.ArgumentParser(prog="revert-rate", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("repos", nargs="*")
     ap.add_argument("--days", type=int, default=7)
