@@ -116,6 +116,14 @@ class RevertRate(unittest.TestCase):
     def test_usage_error(self):
         self.assertEqual(revert_rate().returncode, 2)
 
+    def test_stash_and_notes_are_not_counted(self):
+        d = make_repo(['Revert "x"'])
+        (d / "f0.txt").write_text("changed")
+        git(d, "stash", "-q")
+        git(d, "notes", "add", "-m", "a note")
+        rows = json.loads(revert_rate("--json", d).stdout)
+        self.assertEqual((rows[0]["commits"], rows[0]["reverts"]), (1, 1))
+
 
 class Hook(unittest.TestCase):
     def setUp(self):
