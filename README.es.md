@@ -2,19 +2,19 @@
 
 # git-quality-metrics
 
-Dos herramientas de git pequeñas y sin dependencias para mantener honesta una base de código.
+Dos herramientas de git pequeñas para mantener honesta una base de código. `revert-rate` solo necesita Python y git; el hook necesita además `gitleaks`.
 
-- `bin/revert-rate`: la proporción de commits que **deshacen trabajo previo** (revert, rollback, back out, undo y palabras comunes en español), por repositorio, en los últimos N días y en todas las ramas. Una tasa creciente es una señal barata de cambios apresurados o de baja calidad. Solo lectura; tabla markdown o JSON; `--max-rate` la convierte en una puerta de CI. Una ruta que no es un repositorio git legible aparece en la salida y sale con 2, con o sin `--max-rate`.
-- `bin/install-gitleaks-hook`: instala un hook `pre-commit` que ejecuta [`gitleaks git --staged`](https://github.com/gitleaks/gitleaks) y bloquea el commit si hay un secreto preparado. Encadena cualquier pre-commit existente, es idempotente, respeta `core.hooksPath` y se quita con `--uninstall`.
+- `bin/revert-rate`: la proporción de commits que **deshacen trabajo previo** (revert, rollback, back out, undo y cuatro formas en español: «revertir», «revierte», «deshace» y «vuelta atrás»), por repositorio, en los últimos N días y en todas las ramas. Una tasa creciente es una señal barata de cambios apresurados o de baja calidad. Solo lectura; tabla markdown o JSON; `--max-rate` la convierte en una puerta de CI. En GitHub Actions pon `fetch-depth: 0` en `actions/checkout`, que por defecto trae un solo commit; un repositorio sin commits en la ventana pasa. Una ruta que no es un repositorio git legible aparece en la salida y sale con 2, con o sin `--max-rate`.
+- `bin/install-gitleaks-hook`: instala un hook `pre-commit` que ejecuta [`gitleaks git --staged`](https://github.com/gitleaks/gitleaks) y bloquea el commit si gitleaks encuentra un posible secreto en lo preparado. Conserva el pre-commit existente y lo corre primero si es ejecutable, no se instala encima de otro hook si ya hay un archivo `pre-commit.chained`, es idempotente, respeta `core.hooksPath` y se quita con `--uninstall`. Si `core.hooksPath` es una carpeta de fuera del repositorio, o una ruta absoluta en tu configuración global o de sistema de Git, no cambia nada y sale con 1: el hook se ejecutaría en todos los repositorios que usan esa carpeta. Añade `--shared` para instalarlo ahí de todos modos; `--uninstall` lo quita entonces para todos. Con Husky 9 no cambia nada, sale con 1 y muestra la línea que hay que añadir a `.husky/pre-commit`; esa línea no comprueba la versión: usa gitleaks 8.20.0 o posterior.
 
 ## Instalación
 
 ```sh
-git clone <este repositorio> && cd git-quality-metrics && chmod +x bin/*
+git clone https://github.com/mateopinto56-go/git-quality-metrics.git && cd git-quality-metrics
 export PATH="$PWD/bin:$PATH"
 ```
 
-Python 3.8+ y git. El hook necesita `gitleaks` instalado (si falta, avisa y deja pasar el commit, salvo con `GITLEAKS_HOOK_REQUIRED=1`).
+Python 3.8+ y git (2.31 o posterior para instalar el hook). El hook necesita `gitleaks` 8.20.0 o posterior (8.19.x no revisa lo preparado, así que el hook bloquea el commit; si `gitleaks` no dice su número de versión, como al instalarlo con `go install`, el hook revisa además directamente las líneas preparadas; si falta `gitleaks`, avisa y deja pasar el commit, salvo con `GITLEAKS_HOOK_REQUIRED=1`).
 
 ## Ejemplo
 

@@ -4,9 +4,9 @@ Thanks for your interest in improving git-quality-metrics. Small, focused change
 
 ## Requirements
 
-- Python 3.10 or newer (CI uses 3.12)
+- Python 3.8 or newer (CI only runs 3.12)
 - Bash
-- Git
+- Git 2.31 or newer
 
 ## Setup
 
@@ -25,7 +25,7 @@ The same command runs in CI on every pull request. Please make sure it passes be
 
 ## Finding something to work on
 
-Issues labelled [good first issue](https://github.com/mateopinto56-go/git-quality-metrics/labels/good%20first%20issue) are small and self-contained. Each one says which file to look at and how to check the result. Leave a comment if you want to take one, so nobody duplicates work.
+Small tasks are labelled [good first issue](https://github.com/mateopinto56-go/git-quality-metrics/labels/good%20first%20issue) when there are any. If none is open, open an issue with your idea first. Leave a comment if you want to take one, so nobody duplicates work.
 
 ## Pull requests
 

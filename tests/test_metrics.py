@@ -1,4 +1,4 @@
-import json, os, subprocess, sys, tempfile, unittest
+import json, os, subprocess, sys, tempfile, unittest, unittest.mock
 from pathlib import Path
 
 BIN = Path(__file__).resolve().parent.parent / "bin"
@@ -165,7 +165,7 @@ class Hook(unittest.TestCase):
         self.repo = make_repo(["init"])
         self.stub_dir = Path(tempfile.mkdtemp())
         stub = self.stub_dir / "fake-gitleaks"
-        stub.write_text('#!/bin/sh\necho "$@" > "%s/args"\nexit "${FAKE_GITLEAKS_RC:-0}"\n' % self.stub_dir)
+        stub.write_text('#!/bin/sh\n[ "$1" = version ] && { echo "${FAKE_GITLEAKS_VERSION-8.30.1}"; exit 0; }\n[ "$1" = stdin ] && { ! grep -q FAKE_SECRET; exit; }\necho "$@" > "%s/args"\nexit "${FAKE_GITLEAKS_RC:-0}"\n' % self.stub_dir)
         stub.chmod(0o755)
         self.stub = str(stub)
 
@@ -187,6 +187,25 @@ class Hook(unittest.TestCase):
         r = self.commit("1")
         self.assertNotEqual(r.returncode, 0); self.assertIn("possible secret", r.stderr)
         self.assertEqual(git(self.repo, "rev-list", "--count", "HEAD").stdout.strip(), "1")
+
+    def test_gitleaks_that_ignores_staged_blocks_commit(self):
+        # 8.19.x accepts --staged but scans the history, so it exits 0 on a staged secret
+        self.install()
+        for version in ("8.19.0", "v8.19.3"):
+            r = self.commit("0", FAKE_GITLEAKS_VERSION=version)
+            self.assertNotEqual(r.returncode, 0, version); self.assertIn("8.20.0", r.stderr)
+        self.assertEqual(self.commit("0", FAKE_GITLEAKS_VERSION="8.20.0").returncode, 0)
+
+    def test_gitleaks_without_a_version_number_also_scans_stdin(self):
+        # a go install build of 8.19.3 cannot be told apart: its `git --staged` exits 0 on a staged secret
+        self.install()
+        for version in ("version is set by build process", ""):
+            r = self.commit("0", FAKE_GITLEAKS_VERSION=version)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            secret = self.repo / "a secret.txt"; secret.write_text("FAKE_SECRET\n")
+            r = self.commit("0", FAKE_GITLEAKS_VERSION=version)
+            self.assertNotEqual(r.returncode, 0, repr(version)); self.assertIn("8.20.0", r.stderr)
+            secret.unlink()
 
     def test_missing_gitleaks_warns_unless_required(self):
         self.install()
@@ -227,6 +246,94 @@ class Hook(unittest.TestCase):
         git(self.repo, "config", "core.hooksPath", str(hooks))
         self.install()
         self.assertTrue((hooks / "pre-commit").exists())
+
+    def shared_hooks(self):
+        """A hooks folder outside the repository, with a hook in it, as a global core.hooksPath would give."""
+        hooks = Path(tempfile.mkdtemp()) / "hooks"; hooks.mkdir()
+        (hooks / "pre-commit").write_text("#!/bin/sh\nexit 0\n"); (hooks / "pre-commit").chmod(0o755)
+        return hooks
+
+    def assert_refused(self, hooks):
+        before = {p.name: p.read_text() for p in hooks.iterdir()}
+        r = self.install()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr); self.assertIn("--shared", r.stderr); self.assertIn(str(hooks.resolve()), r.stderr)
+        self.assertEqual({p.name: p.read_text() for p in hooks.iterdir()}, before)
+
+    def test_shared_hooks_folder_is_left_alone(self):
+        hooks = self.shared_hooks()
+        config = self.stub_dir / "global.gitconfig"
+        git(self.repo, "config", "--file", str(config), "core.hooksPath", str(hooks))
+        with self.subTest("global setting"), unittest.mock.patch.dict(os.environ, GIT_CONFIG_GLOBAL=str(config)):
+            self.assert_refused(hooks)
+        with self.subTest("repository setting"):
+            git(self.repo, "config", "core.hooksPath", str(hooks)); self.assert_refused(hooks)
+        with self.subTest("link inside the repository"):
+            (self.repo / "linked").symlink_to(hooks); git(self.repo, "config", "core.hooksPath", "linked"); self.assert_refused(hooks)
+        with self.subTest("folder with the same prefix"):
+            twin = Path(str(self.repo) + "-hooks"); twin.mkdir(); git(self.repo, "config", "core.hooksPath", str(twin)); self.assert_refused(twin)
+        with self.subTest("folder that does not exist yet"):
+            missing = hooks.parent / "new" / "hooks"; git(self.repo, "config", "core.hooksPath", str(missing))
+            self.assertEqual(self.install().returncode, 1); self.assertFalse(missing.parent.exists())
+
+    def test_global_folder_inside_the_repository_is_shared_too(self):
+        hooks = self.repo / "my-hooks"; hooks.mkdir(); (hooks / "pre-commit").write_text("#!/bin/sh\nexit 0\n")
+        config = self.stub_dir / "global.gitconfig"
+        with unittest.mock.patch.dict(os.environ, GIT_CONFIG_GLOBAL=str(config)):
+            git(self.repo, "config", "--file", str(config), "core.hooksPath", str(hooks)); self.assert_refused(hooks)
+            # a relative path gives each repository its own folder
+            git(self.repo, "config", "--file", str(config), "core.hooksPath", ".githooks")
+            r = self.install(); self.assertEqual(r.returncode, 0, r.stderr); self.assertTrue((self.repo / ".githooks" / "pre-commit").exists())
+
+    def test_failed_install_keeps_the_previous_hook(self):
+        hooks = self.repo / ".git" / "hooks"; hook = hooks / "pre-commit"
+        hook.write_text("#!/bin/sh\nexit 1\n"); hook.chmod(0o755)
+        before = sorted(p.name for p in hooks.iterdir())
+        for tool in ("mktemp", "cat", "chmod", "cp", "mv"):
+            with self.subTest(tool), tempfile.TemporaryDirectory() as fake:
+                (Path(fake) / tool).write_text("#!/bin/sh\necho partial\nexit 1\n"); (Path(fake) / tool).chmod(0o755)
+                with unittest.mock.patch.dict(os.environ, PATH=fake + os.pathsep + os.environ["PATH"]):
+                    r = self.install()
+                self.assertNotEqual(r.returncode, 0, r.stdout)
+                self.assertEqual(hook.read_text(), "#!/bin/sh\nexit 1\n"); self.assertTrue(os.access(hook, os.X_OK))
+                self.assertEqual(sorted(p.name for p in hooks.iterdir()), before)
+
+    def test_dangling_link_is_not_written_through(self):
+        outside = Path(tempfile.mkdtemp()) / "missing"
+        hook = self.repo / ".git" / "hooks" / "pre-commit"; hook.symlink_to(outside)
+        r = self.install(); self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(outside.exists()); self.assertFalse(hook.is_symlink())
+        self.assertEqual(self.commit("0").returncode, 0); self.assertNotEqual(self.commit("1").returncode, 0)
+        self.assertEqual(self.install("--uninstall").returncode, 0)
+        self.assertEqual(os.readlink(hook), str(outside)); self.assertFalse((hook.parent / "pre-commit.chained").is_symlink())
+
+    def test_shared_option_installs_and_uninstall_restores(self):
+        hooks = self.shared_hooks(); before = (hooks / "pre-commit").read_text()
+        git(self.repo, "config", "core.hooksPath", str(hooks))
+        r = self.install("--shared"); self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("managed by git-quality-metrics", (hooks / "pre-commit").read_text())
+        self.assertEqual(self.install("--uninstall").returncode, 0)
+        self.assertEqual((hooks / "pre-commit").read_text(), before); self.assertFalse((hooks / "pre-commit.chained").exists())
+
+    def test_worktree_uses_the_hooks_of_its_own_repository(self):
+        tree = Path(tempfile.mkdtemp()) / "tree"
+        git(self.repo, "worktree", "add", "-q", str(tree))
+        r = subprocess.run(["bash", str(BIN / "install-gitleaks-hook"), str(tree)], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertTrue((self.repo / ".git" / "hooks" / "pre-commit").exists())
+
+    def test_husky9_is_refused_and_its_pre_commit_still_blocks(self):
+        generated = self.repo / ".husky" / "_"; generated.mkdir(parents=True)
+        (self.repo / ".husky" / "pre-commit").write_text("exit 1\n")
+        # same lookup as husky 9's `h`: the script is found through the hook's own file name
+        (generated / "h").write_text('n=$(basename "$0")\ns=$(dirname "$(dirname "$0")")/$n\n[ ! -f "$s" ] && exit 0\nsh -e "$s" "$@"\nexit $?\n')
+        shim = generated / "pre-commit"
+        shim.write_text('#!/usr/bin/env sh\n. "$(dirname "$0")/h"\n'); shim.chmod(0o755)
+        git(self.repo, "config", "core.hooksPath", ".husky/_")
+        before = shim.read_text()
+        r = self.install()
+        self.assertNotEqual(self.commit("0").returncode, 0, "the project's .husky/pre-commit no longer runs")
+        self.assertEqual(r.returncode, 1); self.assertIn("Husky", r.stderr); self.assertIn("gitleaks git --staged", r.stderr); self.assertIn("8.20.0", r.stderr)
+        self.assertEqual(shim.read_text(), before)
+        self.assertFalse((generated / "pre-commit.chained").exists())
 
     def test_option_after_repo_is_rejected_instead_of_installing(self):
         r = subprocess.run(["bash", str(BIN / "install-gitleaks-hook"), str(self.repo), "--uninstall"], capture_output=True, text=True)

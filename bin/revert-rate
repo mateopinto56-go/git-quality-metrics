@@ -5,10 +5,11 @@
 
 A high revert rate is a cheap signal of low-quality or rushed changes. For every repository it counts,
 over the last N days and across all branches, the commits whose subject matches the pattern
-(default: revert, rollback, back out, undo; plus common Spanish words), against all commits.
+(default: revert, rollback, back out, undo; plus revertir, revierte, deshace, vuelta atrás), against all commits.
 Repositories come from the arguments and/or a JSON file {"name": "/path/to/repo", ...}.
 Exit codes: 0 ok; 1 a repository is above --max-rate; 2 usage error, or a repository could not be read
-(the table is still printed; this applies with or without --max-rate, so a wrong path never passes a gate).
+(the table is still printed; this applies with or without --max-rate). A folder inside another repository
+measures that outer repository, so give the repository root.
 """
 import argparse, json, os, re, subprocess, sys
 
