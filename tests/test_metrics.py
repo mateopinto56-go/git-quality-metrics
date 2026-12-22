@@ -95,6 +95,12 @@ class RevertRate(unittest.TestCase):
         self.assertIn("alpha", r.stdout); self.assertIn("not a git repository", r.stdout)
         self.assertEqual(r.returncode, 2)
 
+    def test_folder_inside_a_repository_gives_a_warning(self):
+        d = make_repo(["a"]); (d / "sub").mkdir()
+        r = revert_rate("--json", d, d / "sub")
+        self.assertEqual(r.returncode, 0); self.assertEqual([x["commits"] for x in json.loads(r.stdout)], [1, 1])
+        self.assertEqual(r.stderr.count("whole repository"), 1, r.stderr); self.assertIn("sub is a folder inside", r.stderr)
+
     def test_unreadable_repo_fails_max_rate_gate(self):
         d = make_repo(["a"])
         self.assertEqual(revert_rate("--max-rate", "0", d, tempfile.mkdtemp()).returncode, 2)
