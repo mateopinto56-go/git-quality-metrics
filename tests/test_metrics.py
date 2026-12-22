@@ -228,6 +228,21 @@ class Hook(unittest.TestCase):
         self.install()
         self.assertTrue((hooks / "pre-commit").exists())
 
+    def test_husky9_is_refused_and_its_pre_commit_still_blocks(self):
+        generated = self.repo / ".husky" / "_"; generated.mkdir(parents=True)
+        (self.repo / ".husky" / "pre-commit").write_text("exit 1\n")
+        # same lookup as husky 9's `h`: the script is found through the hook's own file name
+        (generated / "h").write_text('n=$(basename "$0")\ns=$(dirname "$(dirname "$0")")/$n\n[ ! -f "$s" ] && exit 0\nsh -e "$s" "$@"\nexit $?\n')
+        shim = generated / "pre-commit"
+        shim.write_text('#!/usr/bin/env sh\n. "$(dirname "$0")/h"\n'); shim.chmod(0o755)
+        git(self.repo, "config", "core.hooksPath", ".husky/_")
+        before = shim.read_text()
+        r = self.install()
+        self.assertNotEqual(self.commit("0").returncode, 0, "the project's .husky/pre-commit no longer runs")
+        self.assertEqual(r.returncode, 1); self.assertIn("Husky", r.stderr); self.assertIn("gitleaks git --staged", r.stderr)
+        self.assertEqual(shim.read_text(), before)
+        self.assertFalse((generated / "pre-commit.chained").exists())
+
     def test_option_after_repo_is_rejected_instead_of_installing(self):
         r = subprocess.run(["bash", str(BIN / "install-gitleaks-hook"), str(self.repo), "--uninstall"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 2)

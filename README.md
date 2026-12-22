@@ -5,7 +5,7 @@ English | [Español](README.es.md)
 Two small, dependency-free git tools for keeping a codebase honest.
 
 - `bin/revert-rate`: the share of commits that **undo earlier work** (revert, rollback, back out, undo, plus common Spanish words), per repository over the last N days, across all branches. A rising rate is a cheap signal of rushed or low-quality changes. Read-only; markdown table or JSON; `--max-rate` makes it a CI gate. A path that is not a readable git repository is listed in the output and exits 2, with or without `--max-rate`.
-- `bin/install-gitleaks-hook`: installs a `pre-commit` hook that runs [`gitleaks git --staged`](https://github.com/gitleaks/gitleaks) and blocks the commit if a secret is staged. It chains any existing pre-commit hook, is idempotent, honors `core.hooksPath` and can be removed with `--uninstall`.
+- `bin/install-gitleaks-hook`: installs a `pre-commit` hook that runs [`gitleaks git --staged`](https://github.com/gitleaks/gitleaks) and blocks the commit if a secret is staged. It chains any existing pre-commit hook, is idempotent, honors `core.hooksPath` and can be removed with `--uninstall`. On Husky 9 it changes nothing, exits 1 and prints the line to add to `.husky/pre-commit`.
 
 ## Install
 
