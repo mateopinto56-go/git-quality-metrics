@@ -8,6 +8,7 @@
 #  - Refuses if core.hooksPath is a folder outside REPO or an absolute path set for all repositories: the hook would run in
 #    every repository that uses it. --shared installs there anyway.
 set -euo pipefail
+unset CDPATH  # with it, cd prints the folder, and may enter another one
 MARK="# managed by git-quality-metrics: gitleaks-pre-commit"
 UNINSTALL=0; SHARED=0
 while [ $# -gt 0 ]; do

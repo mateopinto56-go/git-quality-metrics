@@ -258,6 +258,19 @@ class Hook(unittest.TestCase):
             self.assertEqual(self.install().returncode, 0)
         self.assertFalse((other / ".git" / "hooks" / "pre-commit").exists()); self.assertTrue((self.repo / ".git" / "hooks" / "pre-commit").exists())
 
+    def test_cdpath_in_the_environment_does_not_change_the_folder(self):
+        top = Path(tempfile.mkdtemp()).resolve(); here, other = top / "here", top / "other"
+        for d in (here, other):
+            (d / "app").mkdir(parents=True); git(d / "app", "init", "-q", "-b", "main")
+        for cdpath in (".", str(other)):  # with it, cd prints the folder, and may enter another one
+            with self.subTest(cdpath):
+                r = subprocess.run(["bash", str(BIN / "install-gitleaks-hook"), "app"], capture_output=True, text=True, cwd=here, env={**os.environ, "CDPATH": cdpath})
+                hook = here / "app/.git/hooks/pre-commit"
+                self.assertEqual((r.returncode, r.stdout), (0, "installed: %s\n" % hook), r.stderr)
+                self.assertTrue(hook.exists()); self.assertFalse((other / "app/.git/hooks/pre-commit").exists())
+                self.assertEqual([p.name for p in here.iterdir()], ["app"])
+                hook.unlink()
+
     def test_missing_gitleaks_warns_unless_required(self):
         self.install()
         r = self.commit("0", GITLEAKS_BIN="/nonexistent/gitleaks")
