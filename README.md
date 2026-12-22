@@ -20,12 +20,12 @@ Python 3.8+ and git (2.31 or newer for the hook installer). The hook needs `gitl
 
 ```sh
 revert-rate --days 14 ~/code/my-app ~/code/my-library
-revert-rate --config examples/repos.example.json --max-rate 15   # exit 1 if any repo is above 15 %, 2 if one cannot be read
+revert-rate --config examples/repos.example.json --max-rate 15
 install-gitleaks-hook ~/code/my-app
 install-gitleaks-hook --uninstall ~/code/my-app
 ```
 
-`~/code/my-app` and `~/code/my-library` are placeholders for your own repositories. Before using `--config`, edit `examples/repos.example.json` (or a copy of it) and replace the `/path/to/...` values with real repository paths; unchanged, it reports them as not git repositories and exits `2`.
+`~/code/my-app` and `~/code/my-library` are placeholders for your own repositories. Before using `--config`, edit `examples/repos.example.json` (or a copy of it) and replace the `/path/to/...` values with real repository paths; unchanged, it reports them as not git repositories and exits `2`. With `--max-rate 15` it exits `1` if any repository is above 15 %, and `2` if one cannot be read.
 
 Sample output:
 
