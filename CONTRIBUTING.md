@@ -4,7 +4,7 @@ Thanks for your interest in improving git-quality-metrics. Small, focused change
 
 ## Requirements
 
-- Python 3.8 or newer (CI only runs 3.12)
+- Python 3.8 or newer (CI runs 3.8 and 3.12)
 - Bash
 - Git 2.32 or newer to run the tests: older versions ignore `GIT_CONFIG_GLOBAL`, so the hook tests could write to the folder in your global `core.hooksPath`
 
