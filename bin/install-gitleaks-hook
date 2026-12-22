@@ -91,9 +91,9 @@ if ! command -v "$GL" >/dev/null 2>&1; then
   [ "${GITLEAKS_HOOK_REQUIRED:-0}" = 1 ] && exit 1
   exit 0
 fi
-# 8.19.x accepts --staged but ignores it and scans the history: a staged secret would pass
-case "$("$GL" version 2>/dev/null)" in 8.19.*|v8.19.*)
-  echo "gitleaks 8.19.x does not scan staged changes: commit blocked. Update to 8.20.0 or newer." >&2
+# 8.19.x accepts --staged but ignores it and scans the history: a staged secret would pass. Earlier versions have no `git` command
+case "$("$GL" version 2>/dev/null)" in [0-7].*|8.[0-9].*|8.1[0-9].*|v[0-7].*|v8.[0-9].*|v8.1[0-9].*)
+  echo "this gitleaks is older than 8.20.0 and cannot scan staged changes: nothing was scanned, commit blocked. Update to 8.20.0 or newer." >&2
   exit 1 ;;
   [0-9]*|v[0-9]*) ;;
   *) # no version number (go install builds): it could be 8.19.x, so scan the staged lines through stdin too

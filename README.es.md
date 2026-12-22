@@ -14,7 +14,7 @@ git clone https://github.com/mateopinto56-go/git-quality-metrics.git && cd git-q
 export PATH="$PWD/bin:$PATH"
 ```
 
-Python 3.8+ y git (2.31 o posterior para instalar el hook). El hook necesita `gitleaks` 8.20.0 o posterior (8.19.x no revisa lo preparado, así que el hook bloquea el commit; si `gitleaks` no dice su número de versión, como al instalarlo con `go install`, el hook revisa además directamente las líneas preparadas; si falta `gitleaks`, avisa y deja pasar el commit, salvo con `GITLEAKS_HOOK_REQUIRED=1`).
+Python 3.8+ y git (2.31 o posterior para instalar el hook). El hook necesita `gitleaks` 8.20.0 o posterior (las anteriores no pueden revisar lo preparado, así que el hook bloquea el commit y lo dice; si `gitleaks` no dice su número de versión, como al instalarlo con `go install`, el hook revisa además directamente las líneas preparadas; si falta `gitleaks`, avisa y deja pasar el commit, salvo con `GITLEAKS_HOOK_REQUIRED=1`).
 
 ## Ejemplo
 

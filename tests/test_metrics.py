@@ -241,6 +241,16 @@ class Hook(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0, version); self.assertIn("8.20.0", r.stderr)
         self.assertEqual(self.commit("0", FAKE_GITLEAKS_VERSION="8.20.0").returncode, 0)
 
+    def test_gitleaks_without_the_git_command_is_not_reported_as_a_secret(self):
+        # before 8.19 there is no `git` command: it fails on every commit, with or without a secret
+        self.install()
+        for version in ("8.16.0", "v8.18.4", "8.9.0", "7.6.1"):
+            r = self.commit("1", FAKE_GITLEAKS_VERSION=version)
+            self.assertNotEqual(r.returncode, 0, version); self.assertIn("8.20.0", r.stderr); self.assertNotIn("possible secret", r.stderr)
+        for version in ("8.20.0", "v8.30.1", "8.100.0", "10.0.0"):
+            r = self.commit("0", FAKE_GITLEAKS_VERSION=version)
+            self.assertEqual(r.returncode, 0, version + r.stderr)
+
     def test_gitleaks_without_a_version_number_also_scans_stdin(self):
         # a go install build of 8.19.3 cannot be told apart: its `git --staged` exits 0 on a staged secret
         self.install()
