@@ -14,7 +14,7 @@ git clone <this repo> && cd git-quality-metrics && chmod +x bin/*
 export PATH="$PWD/bin:$PATH"
 ```
 
-Python 3.8+ and git. The hook needs `gitleaks` installed (if it is missing the hook warns and lets the commit pass, unless `GITLEAKS_HOOK_REQUIRED=1`).
+Python 3.8+ and git. The hook needs `gitleaks` 8.20.0 or newer (8.19.x does not scan staged changes, so the hook blocks the commit; if `gitleaks` is missing the hook warns and lets the commit pass, unless `GITLEAKS_HOOK_REQUIRED=1`).
 
 ## Example
 

@@ -56,6 +56,11 @@ if ! command -v "$GL" >/dev/null 2>&1; then
   [ "${GITLEAKS_HOOK_REQUIRED:-0}" = 1 ] && exit 1
   exit 0
 fi
+# 8.19.x accepts --staged but ignores it and scans the history: a staged secret would pass
+case "$("$GL" version 2>/dev/null)" in 8.19.*|v8.19.*)
+  echo "gitleaks 8.19.x does not scan staged changes: commit blocked. Update to 8.20.0 or newer." >&2
+  exit 1 ;;
+esac
 "$GL" git --staged --no-banner --redact -v >&2 || {
   echo "gitleaks: a possible secret is staged. Review it; do not bypass with --no-verify." >&2
   exit 1

@@ -165,7 +165,7 @@ class Hook(unittest.TestCase):
         self.repo = make_repo(["init"])
         self.stub_dir = Path(tempfile.mkdtemp())
         stub = self.stub_dir / "fake-gitleaks"
-        stub.write_text('#!/bin/sh\necho "$@" > "%s/args"\nexit "${FAKE_GITLEAKS_RC:-0}"\n' % self.stub_dir)
+        stub.write_text('#!/bin/sh\n[ "$1" = version ] && { echo "${FAKE_GITLEAKS_VERSION:-8.30.1}"; exit 0; }\necho "$@" > "%s/args"\nexit "${FAKE_GITLEAKS_RC:-0}"\n' % self.stub_dir)
         stub.chmod(0o755)
         self.stub = str(stub)
 
@@ -187,6 +187,14 @@ class Hook(unittest.TestCase):
         r = self.commit("1")
         self.assertNotEqual(r.returncode, 0); self.assertIn("possible secret", r.stderr)
         self.assertEqual(git(self.repo, "rev-list", "--count", "HEAD").stdout.strip(), "1")
+
+    def test_gitleaks_that_ignores_staged_blocks_commit(self):
+        # 8.19.x accepts --staged but scans the history, so it exits 0 on a staged secret
+        self.install()
+        for version in ("8.19.0", "v8.19.3"):
+            r = self.commit("0", FAKE_GITLEAKS_VERSION=version)
+            self.assertNotEqual(r.returncode, 0, version); self.assertIn("8.20.0", r.stderr)
+        self.assertEqual(self.commit("0", FAKE_GITLEAKS_VERSION="8.20.0").returncode, 0)
 
     def test_missing_gitleaks_warns_unless_required(self):
         self.install()
