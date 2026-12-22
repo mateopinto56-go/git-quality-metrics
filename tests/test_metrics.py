@@ -35,6 +35,20 @@ class RevertRate(unittest.TestCase):
         d = make_repo(["revertir cambio", "vuelta atrás del módulo", "preverted is not a word", "normal"])
         self.assertEqual(json.loads(revert_rate("--json", d).stdout)[0]["reverts"], 2)
 
+    @unittest.skipUnless(os.name == "posix", "no sh")
+    def test_show_signature_config_does_not_add_commits(self):
+        d = make_repo([])
+        gpg = d / ".git" / "fake-gpg"  # no real keys: fakes both signing and verifying
+        gpg.write_text("#!/bin/sh\ncase \"$*\" in\n*--verify*) echo 'gpg: Signature made today' >&2; echo 'gpg: Good signature' >&2\n"
+                       "  echo '[GNUPG:] GOODSIG 0 T' ;;\n*) cat >/dev/null; printf -- '-----BEGIN PGP SIGNATURE-----\\nx\\n-----END PGP SIGNATURE-----\\n'\n"
+                       "  echo '[GNUPG:] SIG_CREATED ' >&2 ;;\nesac\n")
+        gpg.chmod(0o755)
+        for k, v in (("gpg.format", "openpgp"), ("gpg.program", str(gpg)), ("user.signingkey", "fake"), ("log.showSignature", "true")):
+            git(d, "config", k, v)
+        git(d, "commit", "-q", "-S", "--allow-empty", "-m", "Revert x")
+        rows = json.loads(revert_rate("--json", d).stdout)
+        self.assertEqual((rows[0]["commits"], rows[0]["reverts"]), (1, 1))
+
     def test_custom_pattern(self):
         d = make_repo(["oops", "fine"])
         self.assertEqual(json.loads(revert_rate("--json", "--pattern", "oops", d).stdout)[0]["reverts"], 1)
