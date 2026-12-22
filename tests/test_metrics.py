@@ -204,6 +204,11 @@ class Hook(unittest.TestCase):
         self.install()
         self.assertTrue((hooks / "pre-commit").exists())
 
+    def test_option_after_repo_is_rejected_instead_of_installing(self):
+        r = subprocess.run(["bash", str(BIN / "install-gitleaks-hook"), str(self.repo), "--uninstall"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertFalse((self.repo / ".git" / "hooks" / "pre-commit").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
