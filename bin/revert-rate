@@ -68,6 +68,8 @@ def main(argv=None):
     ap.add_argument("--max-rate", type=float)
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
+    if a.days < 1:
+        ap.error("--days must be 1 or more")
     try:
         rx = re.compile(a.pattern, re.I)
     except re.error as e:

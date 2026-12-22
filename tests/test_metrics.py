@@ -128,6 +128,13 @@ class RevertRate(unittest.TestCase):
         d = make_repo(["Rolls back the release", "Rolling back", "Backs out change", "Backing out", "backlog outline"])
         self.assertEqual(json.loads(revert_rate("--json", d).stdout)[0]["reverts"], 4)
 
+    def test_days_below_one_is_a_usage_error(self):
+        d = make_repo(["Revert x"])
+        for days in ("0", "-1"):
+            r = revert_rate("--days", days, "--max-rate", "0", d)
+            self.assertEqual(r.returncode, 2, days)
+            self.assertIn("--days", r.stderr)
+
 
 class Hook(unittest.TestCase):
     def setUp(self):
