@@ -94,10 +94,10 @@ def main(argv=None):
     for p in a.repos:
         full = os.path.abspath(p)
         name = os.path.basename(full)
-        if name in repos:  # same directory name: add the parent, then fall back to the path as given
+        if name in repos:  # same directory name: add the parent, then fall back to the full path
             name = os.path.join(os.path.basename(os.path.dirname(full)), name)
         if name in repos:
-            name = p
+            name = full
         repos[name] = p
     if not repos:
         ap.error("give at least one repository path or --config")

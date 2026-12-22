@@ -77,6 +77,15 @@ class RevertRate(unittest.TestCase):
         self.assertEqual(rows[0]["name"], "app")
         self.assertNotEqual(rows[0]["name"], rows[1]["name"])
 
+    def test_a_third_repository_with_the_same_name_is_not_lost(self):
+        top = Path(tempfile.mkdtemp()).resolve()
+        for path, subject in (("n1/app", "a"), ("n2/x/app", "Revert x"), ("n3/x/app", "a")):
+            d = top / path; d.mkdir(parents=True); git(d, "init", "-q", "-b", "main"); git(d, "commit", "-q", "--allow-empty", "-m", subject)
+        r = subprocess.run([sys.executable, str(BIN / "revert-rate"), "--json", "--max-rate", "10", str(top / "n1/app"), str(top / "n2/x/app"), "x/app"],
+                           capture_output=True, text=True, cwd=top / "n3")
+        self.assertEqual([x["name"] for x in json.loads(r.stdout)], ["app", os.path.join("x", "app"), str(top / "n3/x/app")])
+        self.assertEqual(r.returncode, 1)  # the second one is above the limit
+
     def test_max_rate_exit_code(self):
         d = make_repo(["Revert x", "a"])
         self.assertEqual(revert_rate("--max-rate", "10", d).returncode, 1)
