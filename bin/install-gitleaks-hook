@@ -68,7 +68,8 @@ mkdir -p "$HOOKS"
 # Everything is prepared aside and one rename puts it in place: if a step fails, the previous hook is still there.
 NEW=$(mktemp "$HOOKS/.pre-commit.XXXXXX"); COPIED=0
 undo() {
-  rm -f -- "$NEW"
+  # Stopped during the last rename: if the temporary file is gone, the new hook is in place and needs the chained one.
+  if ! rm -- "$NEW" 2>/dev/null && [ ! -e "$NEW" ]; then echo "interrupted, but the hook is installed: $HOOK" >&2; return; fi
   if [ "$COPIED" = 1 ]; then rm -f -- "$CHAINED"; fi
   echo "install failed: the previous hooks were not changed" >&2
 }

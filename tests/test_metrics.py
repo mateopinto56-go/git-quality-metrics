@@ -1,4 +1,4 @@
-import json, os, subprocess, sys, tempfile, unittest, unittest.mock
+import json, os, shutil, subprocess, sys, tempfile, unittest, unittest.mock
 from pathlib import Path
 
 BIN = Path(__file__).resolve().parent.parent / "bin"
@@ -296,6 +296,21 @@ class Hook(unittest.TestCase):
                 self.assertNotEqual(r.returncode, 0, r.stdout)
                 self.assertEqual(hook.read_text(), "#!/bin/sh\nexit 1\n"); self.assertTrue(os.access(hook, os.X_OK))
                 self.assertEqual(sorted(p.name for p in hooks.iterdir()), before)
+
+    def test_signal_during_the_last_rename_keeps_the_previous_hook(self):
+        hook = self.repo / ".git" / "hooks" / "pre-commit"; chained = hook.parent / "pre-commit.chained"
+        hook.write_text("#!/bin/sh\nexit 1\n"); hook.chmod(0o755)
+        for sig in ("TERM", "HUP"):
+            with self.subTest(sig), tempfile.TemporaryDirectory() as fake:
+                mv = Path(fake) / "mv"
+                mv.write_text('#!/bin/sh\n"%s" "$@"\nkill -%s $PPID\n' % (shutil.which("mv"), sig)); mv.chmod(0o755)
+                with unittest.mock.patch.dict(os.environ, PATH=fake + os.pathsep + os.environ["PATH"]):
+                    r = self.install()
+                self.assertNotEqual(r.returncode, 0); self.assertIn("the hook is installed", r.stderr)
+                self.assertIn("managed by git-quality-metrics", hook.read_text())
+                self.assertEqual(chained.read_text(), "#!/bin/sh\nexit 1\n")
+                self.assertEqual(self.install("--uninstall").returncode, 0)
+                self.assertEqual(hook.read_text(), "#!/bin/sh\nexit 1\n")
 
     def test_dangling_link_is_not_written_through(self):
         outside = Path(tempfile.mkdtemp()) / "missing"
