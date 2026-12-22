@@ -181,6 +181,15 @@ class RevertRate(unittest.TestCase):
                 r = revert_rate("--json", "--days", days, "--max-rate", "10", d)
                 self.assertEqual((r.returncode, json.loads(r.stdout)[0]["commits"]), (1, 2), r.stderr)
 
+    def test_max_rate_that_can_never_work_is_a_usage_error(self):
+        d = make_repo(["Revert x", "a"])
+        for bad in ("nan", "-nan", "-1", "-inf"):
+            with self.subTest(max_rate=bad):
+                r = revert_rate("--max-rate=" + bad, d)
+                self.assertEqual(r.returncode, 2); self.assertIn("--max-rate must be 0 or more", r.stderr)
+        self.assertEqual(revert_rate("--max-rate", "0", d).returncode, 1)
+        self.assertEqual(revert_rate("--max-rate", "inf", d).returncode, 0)  # no limit
+
     def test_days_below_one_is_a_usage_error(self):
         d = make_repo(["Revert x"])
         for days in ("0", "-1"):

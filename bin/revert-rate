@@ -82,6 +82,8 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.days < 1:
         ap.error("--days must be 1 or more")
+    if a.max_rate is not None and not a.max_rate >= 0:  # also rejects nan, which no rate is ever above
+        ap.error("--max-rate must be 0 or more")
     try:
         rx = re.compile(a.pattern, re.I)
     except re.error as e:
