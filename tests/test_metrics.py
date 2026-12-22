@@ -219,7 +219,7 @@ class Hook(unittest.TestCase):
         self.repo = make_repo(["init"])
         self.stub_dir = Path(tempfile.mkdtemp())
         stub = self.stub_dir / "fake-gitleaks"
-        stub.write_text('#!/bin/sh\n[ "$1" = version ] && { echo "${FAKE_GITLEAKS_VERSION-8.30.1}"; exit 0; }\n[ "$1" = stdin ] && { ! grep -q FAKE_SECRET; exit; }\necho "$@" > "%s/args"\nexit "${FAKE_GITLEAKS_RC:-0}"\n' % self.stub_dir)
+        stub.write_text('#!/bin/sh\n[ "$1" = version ] && { echo "${FAKE_GITLEAKS_VERSION-8.30.1}"; exit 0; }\n[ "$1" = stdin ] && [ -n "$FAKE_NO_STDIN" ] && { echo "Error: unknown command" >&2; exit 1; }\n[ "$1" = stdin ] && { ! grep -q FAKE_SECRET; exit; }\necho "$@" > "%s/args"\nexit "${FAKE_GITLEAKS_RC:-0}"\n' % self.stub_dir)
         stub.chmod(0o755)
         self.stub = str(stub)
 
@@ -270,6 +270,17 @@ class Hook(unittest.TestCase):
             r = self.commit("0", FAKE_GITLEAKS_VERSION=version)
             self.assertNotEqual(r.returncode, 0, repr(version)); self.assertIn("8.20.0", r.stderr)
             secret.unlink()
+
+    def test_an_old_gitleaks_without_a_version_number_is_not_reported_as_a_secret(self):
+        # Debian 13 ships 8.16.0 built without its version number: it has neither `stdin` nor `git`
+        self.install()
+        r = self.commit("1", FAKE_GITLEAKS_VERSION="version is set by build process", FAKE_NO_STDIN="1")
+        self.assertNotEqual(r.returncode, 0); self.assertIn("nothing was scanned", r.stderr); self.assertIn("8.20.0", r.stderr); self.assertNotIn("possible secret", r.stderr)
+        r = self.commit("0", FAKE_GITLEAKS_VERSION="version is set by build process")  # with `stdin` it still scans
+        self.assertEqual(r.returncode, 0, r.stderr)
+        (self.repo / "s.txt").write_text("FAKE_SECRET\n")
+        r = self.commit("0", FAKE_GITLEAKS_VERSION="version is set by build process")
+        self.assertNotEqual(r.returncode, 0); self.assertIn("possible secret", r.stderr)
 
     def test_a_git_dir_in_the_environment_does_not_change_the_repository(self):
         other = make_repo(["init"])

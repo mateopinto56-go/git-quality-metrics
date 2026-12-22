@@ -97,8 +97,12 @@ case "$("$GL" version 2>/dev/null)" in [0-7].*|8.[0-9].*|8.1[0-9].*|v[0-7].*|v8.
   exit 1 ;;
   [0-9]*|v[0-9]*) ;;
   *) # no version number (go install builds): it could be 8.19.x, so scan the staged lines through stdin too
+    "$GL" stdin --help </dev/null >/dev/null 2>&1 || {
+      echo "this gitleaks has no 'stdin' command (older than 8.19): nothing was scanned, commit blocked. Update to 8.20.0 or newer." >&2
+      exit 1
+    }
     git diff --cached --no-color --no-ext-diff --no-textconv | grep -a '^+' | "$GL" stdin --no-banner --redact -v >&2 || {
-      echo "gitleaks: a possible secret is staged, or this build cannot scan stdin. Use a release build, 8.20.0 or newer." >&2
+      echo "gitleaks: a possible secret is staged, or stdin could not be scanned. Use a release build, 8.20.0 or newer." >&2
       exit 1
     } ;;
 esac
