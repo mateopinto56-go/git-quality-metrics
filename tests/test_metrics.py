@@ -2,6 +2,8 @@ import json, os, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 BIN = Path(__file__).resolve().parent.parent / "bin"
+# keep the machine config out: a global core.hooksPath would send the hook tests into the real global hooks
+os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 GIT_ENV = {"GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.com"}
 
 
@@ -32,6 +34,30 @@ class RevertRate(unittest.TestCase):
     def test_spanish_words_and_word_boundaries(self):
         d = make_repo(["revertir cambio", "vuelta atrás del módulo", "preverted is not a word", "normal"])
         self.assertEqual(json.loads(revert_rate("--json", d).stdout)[0]["reverts"], 2)
+
+    @unittest.skipUnless(os.name == "posix", "no sh")
+    def test_show_signature_config_does_not_add_commits(self):
+        d = make_repo([])
+        gpg = d / ".git" / "fake-gpg"  # no real keys: fakes both signing and verifying
+        gpg.write_text("#!/bin/sh\ncase \"$*\" in\n*--verify*) echo 'gpg: Signature made today' >&2; echo 'gpg: Good signature' >&2\n"
+                       "  echo '[GNUPG:] GOODSIG 0 T' ;;\n*) cat >/dev/null; printf -- '-----BEGIN PGP SIGNATURE-----\\nx\\n-----END PGP SIGNATURE-----\\n'\n"
+                       "  echo '[GNUPG:] SIG_CREATED ' >&2 ;;\nesac\n")
+        gpg.chmod(0o755)
+        for k, v in (("gpg.format", "openpgp"), ("gpg.program", str(gpg)), ("user.signingkey", "fake"), ("log.showSignature", "true")):
+            git(d, "config", k, v)
+        git(d, "commit", "-q", "-S", "--allow-empty", "-m", "Revert x")
+        rows = json.loads(revert_rate("--json", d).stdout)
+        self.assertEqual((rows[0]["commits"], rows[0]["reverts"]), (1, 1))
+
+    def test_log_output_encoding_config_does_not_hide_reverts(self):
+        d = make_repo(["vuelta atrás del módulo"])
+        git(d, "config", "i18n.logOutputEncoding", "ISO-8859-1")
+        self.assertEqual(json.loads(revert_rate("--json", d).stdout)[0]["reverts"], 1)
+
+    def test_line_separator_in_subject_is_one_commit(self):
+        d = make_repo(["Revert x\u2028second part", "a\x0cb", "c\rd"])
+        rows = json.loads(revert_rate("--json", d).stdout)
+        self.assertEqual((rows[0]["commits"], rows[0]["reverts"]), (3, 1))
 
     def test_custom_pattern(self):
         d = make_repo(["oops", "fine"])
@@ -114,6 +140,25 @@ class RevertRate(unittest.TestCase):
     def test_usage_error(self):
         self.assertEqual(revert_rate().returncode, 2)
 
+    def test_stash_and_notes_are_not_counted(self):
+        d = make_repo(['Revert "x"'])
+        (d / "f0.txt").write_text("changed")
+        git(d, "stash", "-q")
+        git(d, "notes", "add", "-m", "a note")
+        rows = json.loads(revert_rate("--json", d).stdout)
+        self.assertEqual((rows[0]["commits"], rows[0]["reverts"]), (1, 1))
+
+    def test_every_form_of_roll_back_and_back_out(self):
+        d = make_repo(["Rolls back the release", "Rolling back", "Backs out change", "Backing out", "backlog outline"])
+        self.assertEqual(json.loads(revert_rate("--json", d).stdout)[0]["reverts"], 4)
+
+    def test_days_below_one_is_a_usage_error(self):
+        d = make_repo(["Revert x"])
+        for days in ("0", "-1"):
+            r = revert_rate("--days", days, "--max-rate", "0", d)
+            self.assertEqual(r.returncode, 2, days)
+            self.assertIn("--days", r.stderr)
+
 
 class Hook(unittest.TestCase):
     def setUp(self):
@@ -182,6 +227,19 @@ class Hook(unittest.TestCase):
         git(self.repo, "config", "core.hooksPath", str(hooks))
         self.install()
         self.assertTrue((hooks / "pre-commit").exists())
+
+    def test_option_after_repo_is_rejected_instead_of_installing(self):
+        r = subprocess.run(["bash", str(BIN / "install-gitleaks-hook"), str(self.repo), "--uninstall"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertFalse((self.repo / ".git" / "hooks" / "pre-commit").exists())
+
+    def test_disabled_hook_stays_disabled_after_install(self):
+        hook = self.repo / ".git" / "hooks" / "pre-commit"
+        hook.write_text("#!/bin/sh\nexit 1\n"); hook.chmod(0o644)
+        self.install()
+        self.assertEqual(self.commit("0").returncode, 0)
+        self.install("--uninstall")
+        self.assertFalse(os.access(hook, os.X_OK))
 
 
 if __name__ == "__main__":

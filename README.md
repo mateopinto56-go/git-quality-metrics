@@ -25,6 +25,8 @@ install-gitleaks-hook ~/code/my-app
 install-gitleaks-hook --uninstall ~/code/my-app
 ```
 
+`~/code/my-app` and `~/code/my-library` are placeholders for your own repositories. Before using `--config`, edit `examples/repos.example.json` (or a copy of it) and replace the `/path/to/...` values with real repository paths; unchanged, it reports them as not git repositories and exits `2`.
+
 Sample output:
 
 ```

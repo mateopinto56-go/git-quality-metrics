@@ -12,15 +12,16 @@ Exit codes: 0 ok; 1 a repository is above --max-rate; 2 usage error, or a reposi
 """
 import argparse, json, os, re, subprocess, sys
 
-DEFAULT_PATTERN = r"\b(revert(s|ed|ing)?|roll(ed)? ?back|back(ed)? out|undo(es|ne)?|revertir|revierte|deshace|vuelta atr[aá]s)\b"
+DEFAULT_PATTERN = r"\b(revert(s|ed|ing)?|roll(s|ed|ing)? ?back|back(s|ed|ing)? out|undo(es|ne)?|revertir|revierte|deshace|vuelta atr[aá]s)\b"
 
 
 def commit_subjects(path, days):
-    r = subprocess.run(["git", "-C", path, "log", "--all", "--since=%d days ago" % days, "--pretty=%s"],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    r = subprocess.run(["git", "-C", path, "log", "--exclude=refs/stash", "--exclude=refs/notes/*", "--all", "--since=%d days ago" % days, "--no-show-signature", "--encoding=UTF-8", "--pretty=%s"],
+                       capture_output=True)
     if r.returncode != 0:
         return None
-    return r.stdout.splitlines()
+    # only "\n" ends a commit: splitlines() and text mode would also split on \r, form feeds, U+2028, etc.
+    return r.stdout.decode("utf-8", "replace").split("\n")[:-1]
 
 
 def measure(repos, days, rx):
@@ -68,6 +69,8 @@ def main(argv=None):
     ap.add_argument("--max-rate", type=float)
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
+    if a.days < 1:
+        ap.error("--days must be 1 or more")
     try:
         rx = re.compile(a.pattern, re.I)
     except re.error as e:

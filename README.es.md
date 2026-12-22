@@ -25,6 +25,8 @@ install-gitleaks-hook ~/code/my-app
 install-gitleaks-hook --uninstall ~/code/my-app
 ```
 
+`~/code/my-app` y `~/code/my-library` son marcadores de tus propios repositorios. Antes de usar `--config`, edita `examples/repos.example.json` (o una copia) y cambia los valores `/path/to/...` por rutas reales de repositorios; sin cambiarlo, los marca como no repositorios git y sale con `2`.
+
 Salida de ejemplo:
 
 ```
