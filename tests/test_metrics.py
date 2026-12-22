@@ -49,6 +49,11 @@ class RevertRate(unittest.TestCase):
         rows = json.loads(revert_rate("--json", d).stdout)
         self.assertEqual((rows[0]["commits"], rows[0]["reverts"]), (1, 1))
 
+    def test_log_output_encoding_config_does_not_hide_reverts(self):
+        d = make_repo(["vuelta atrás del módulo"])
+        git(d, "config", "i18n.logOutputEncoding", "ISO-8859-1")
+        self.assertEqual(json.loads(revert_rate("--json", d).stdout)[0]["reverts"], 1)
+
     def test_custom_pattern(self):
         d = make_repo(["oops", "fine"])
         self.assertEqual(json.loads(revert_rate("--json", "--pattern", "oops", d).stdout)[0]["reverts"], 1)
