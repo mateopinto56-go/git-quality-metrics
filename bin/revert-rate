@@ -6,18 +6,21 @@
 A high revert rate is a cheap signal of low-quality or rushed changes. For every repository it counts,
 over the last N days and across all branches, the commits whose subject matches the pattern
 (default: revert, rollback, back out, undo; plus revertir, revierte, deshace, vuelta atrás), against all commits.
+A number of days that goes back past 1970, such as 36500, counts the whole history.
 Repositories come from the arguments and/or a JSON file {"name": "/path/to/repo", ...}.
 Exit codes: 0 ok; 1 a repository is above --max-rate; 2 usage error, or a repository could not be read
 (the table is still printed; this applies with or without --max-rate). A folder inside another repository
 measures that outer repository and prints a warning, so give the repository root.
 """
-import argparse, json, os, re, subprocess, sys
+import argparse, json, os, re, subprocess, sys, time
 
 DEFAULT_PATTERN = r"\b(revert(s|ed|ing)?|roll(s|ed|ing)? ?back|back(s|ed|ing)? out|undo(es|ne)?|revertir|revierte|deshace|vuelta atr[aá]s)\b"
 
 
 def commit_subjects(path, days):
-    r = subprocess.run(["git", "-C", path, "log", "--exclude=refs/stash", "--exclude=refs/notes/*", "--all", "--since=%d days ago" % days, "--no-show-signature", "--encoding=UTF-8", "--pretty=%s"],
+    # Git misreads a date before 1970 and can leave every commit out: a window that long is the whole history
+    since = ["--since=%d days ago" % days] if days < time.time() // 86400 - 1 else []
+    r = subprocess.run(["git", "-C", path, "log", "--exclude=refs/stash", "--exclude=refs/notes/*", "--all", *since, "--no-show-signature", "--encoding=UTF-8", "--pretty=%s"],
                        capture_output=True)
     if r.returncode != 0:
         return None

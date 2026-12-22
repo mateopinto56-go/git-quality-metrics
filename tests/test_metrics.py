@@ -1,4 +1,4 @@
-import json, os, shutil, subprocess, sys, tempfile, unittest, unittest.mock
+import json, os, shutil, subprocess, sys, tempfile, time, unittest, unittest.mock
 from pathlib import Path
 
 BIN = Path(__file__).resolve().parent.parent / "bin"
@@ -170,6 +170,16 @@ class RevertRate(unittest.TestCase):
     def test_every_form_of_roll_back_and_back_out(self):
         d = make_repo(["Rolls back the release", "Rolling back", "Backs out change", "Backing out", "backlog outline"])
         self.assertEqual(json.loads(revert_rate("--json", d).stdout)[0]["reverts"], 4)
+
+    def test_a_window_longer_than_the_unix_epoch_counts_all_the_history(self):
+        d = make_repo(["a"])
+        old = {"GIT_AUTHOR_DATE": "2001-01-01T00:00:00", "GIT_COMMITTER_DATE": "2001-01-01T00:00:00"}
+        git(d, "commit", "-q", "--amend", "-m", "a", env=old); git(d, "commit", "-q", "--allow-empty", "-m", "Revert a")
+        epoch = int(time.time() // 86400)  # days since 1970: Git reads an earlier date as a recent one
+        for days in (epoch - 30, epoch - 1, epoch, epoch + 1, epoch + 11, 30000, 36500, 99999, 10**12, 10**30):
+            with self.subTest(days=days):
+                r = revert_rate("--json", "--days", days, "--max-rate", "10", d)
+                self.assertEqual((r.returncode, json.loads(r.stdout)[0]["commits"]), (1, 2), r.stderr)
 
     def test_days_below_one_is_a_usage_error(self):
         d = make_repo(["Revert x"])
