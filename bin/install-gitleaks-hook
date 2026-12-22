@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # install-gitleaks-hook [--uninstall] [REPO]
 # Installs a pre-commit hook that runs `gitleaks git --staged` and blocks the commit on a finding.
-#  - Chains an existing pre-commit hook (kept as pre-commit.chained and run first). Idempotent.
+#  - Keeps an existing pre-commit hook as pre-commit.chained and runs it first if it is executable. Idempotent.
 #  - Honors core.hooksPath. If gitleaks is missing the hook warns and lets the commit pass,
 #    unless GITLEAKS_HOOK_REQUIRED=1. GITLEAKS_BIN overrides the executable.
 #  - Refuses on Husky 9 (core.hooksPath ending in /_) and prints the line to add to its pre-commit.

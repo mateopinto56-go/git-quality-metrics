@@ -2,10 +2,10 @@ English | [Español](README.es.md)
 
 # git-quality-metrics
 
-Two small, dependency-free git tools for keeping a codebase honest.
+Two small git tools for keeping a codebase honest. `revert-rate` needs only Python and git; the hook also needs `gitleaks`.
 
 - `bin/revert-rate`: the share of commits that **undo earlier work** (revert, rollback, back out, undo, plus four Spanish forms: "revertir", "revierte", "deshace" and "vuelta atrás"), per repository over the last N days, across all branches. A rising rate is a cheap signal of rushed or low-quality changes. Read-only; markdown table or JSON; `--max-rate` makes it a CI gate. In GitHub Actions set `fetch-depth: 0` in `actions/checkout`, which fetches a single commit by default; a repository with no commits in the window passes. A path that is not a readable git repository is listed in the output and exits 2, with or without `--max-rate`.
-- `bin/install-gitleaks-hook`: installs a `pre-commit` hook that runs [`gitleaks git --staged`](https://github.com/gitleaks/gitleaks) and blocks the commit if a secret is staged. It chains any existing pre-commit hook, is idempotent, honors `core.hooksPath` and can be removed with `--uninstall`. On Husky 9 it changes nothing, exits 1 and prints the line to add to `.husky/pre-commit`; that line has no version check, so use gitleaks 8.20.0 or newer.
+- `bin/install-gitleaks-hook`: installs a `pre-commit` hook that runs [`gitleaks git --staged`](https://github.com/gitleaks/gitleaks) and blocks the commit if gitleaks finds a possible secret in the staged changes. It keeps an existing pre-commit hook and runs it first if it is executable, refuses to install if a `pre-commit.chained` file is already there, is idempotent, honors `core.hooksPath` and can be removed with `--uninstall`. On Husky 9 it changes nothing, exits 1 and prints the line to add to `.husky/pre-commit`; that line has no version check, so use gitleaks 8.20.0 or newer.
 
 ## Install
 
