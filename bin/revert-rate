@@ -105,6 +105,10 @@ def main(argv=None):
     print(json.dumps(rows, indent=2) if a.json else render(rows, a.days))
     if any("error" in r for r in rows):
         return 2
+    if a.max_rate is not None:
+        for r in rows:
+            if r.get("commits") == 0:
+                print("revert-rate: warning: %s has no commits in the last %d days, so --max-rate had nothing to check" % (r["name"], a.days), file=sys.stderr)
     if a.max_rate is not None and any(r.get("rate") is not None and r["rate"] > a.max_rate for r in rows):
         return 1
     return 0
