@@ -165,7 +165,7 @@ class Hook(unittest.TestCase):
         self.repo = make_repo(["init"])
         self.stub_dir = Path(tempfile.mkdtemp())
         stub = self.stub_dir / "fake-gitleaks"
-        stub.write_text('#!/bin/sh\n[ "$1" = version ] && { echo "${FAKE_GITLEAKS_VERSION:-8.30.1}"; exit 0; }\necho "$@" > "%s/args"\nexit "${FAKE_GITLEAKS_RC:-0}"\n' % self.stub_dir)
+        stub.write_text('#!/bin/sh\n[ "$1" = version ] && { echo "${FAKE_GITLEAKS_VERSION-8.30.1}"; exit 0; }\n[ "$1" = stdin ] && { ! grep -q FAKE_SECRET; exit; }\necho "$@" > "%s/args"\nexit "${FAKE_GITLEAKS_RC:-0}"\n' % self.stub_dir)
         stub.chmod(0o755)
         self.stub = str(stub)
 
@@ -195,6 +195,17 @@ class Hook(unittest.TestCase):
             r = self.commit("0", FAKE_GITLEAKS_VERSION=version)
             self.assertNotEqual(r.returncode, 0, version); self.assertIn("8.20.0", r.stderr)
         self.assertEqual(self.commit("0", FAKE_GITLEAKS_VERSION="8.20.0").returncode, 0)
+
+    def test_gitleaks_without_a_version_number_also_scans_stdin(self):
+        # a go install build of 8.19.3 cannot be told apart: its `git --staged` exits 0 on a staged secret
+        self.install()
+        for version in ("version is set by build process", ""):
+            r = self.commit("0", FAKE_GITLEAKS_VERSION=version)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            secret = self.repo / "a secret.txt"; secret.write_text("FAKE_SECRET\n")
+            r = self.commit("0", FAKE_GITLEAKS_VERSION=version)
+            self.assertNotEqual(r.returncode, 0, repr(version)); self.assertIn("8.20.0", r.stderr)
+            secret.unlink()
 
     def test_missing_gitleaks_warns_unless_required(self):
         self.install()
@@ -247,7 +258,7 @@ class Hook(unittest.TestCase):
         before = shim.read_text()
         r = self.install()
         self.assertNotEqual(self.commit("0").returncode, 0, "the project's .husky/pre-commit no longer runs")
-        self.assertEqual(r.returncode, 1); self.assertIn("Husky", r.stderr); self.assertIn("gitleaks git --staged", r.stderr)
+        self.assertEqual(r.returncode, 1); self.assertIn("Husky", r.stderr); self.assertIn("gitleaks git --staged", r.stderr); self.assertIn("8.20.0", r.stderr)
         self.assertEqual(shim.read_text(), before)
         self.assertFalse((generated / "pre-commit.chained").exists())
 

@@ -5,7 +5,7 @@ English | [Español](README.es.md)
 Two small, dependency-free git tools for keeping a codebase honest.
 
 - `bin/revert-rate`: the share of commits that **undo earlier work** (revert, rollback, back out, undo, plus common Spanish words), per repository over the last N days, across all branches. A rising rate is a cheap signal of rushed or low-quality changes. Read-only; markdown table or JSON; `--max-rate` makes it a CI gate. A path that is not a readable git repository is listed in the output and exits 2, with or without `--max-rate`.
-- `bin/install-gitleaks-hook`: installs a `pre-commit` hook that runs [`gitleaks git --staged`](https://github.com/gitleaks/gitleaks) and blocks the commit if a secret is staged. It chains any existing pre-commit hook, is idempotent, honors `core.hooksPath` and can be removed with `--uninstall`. On Husky 9 it changes nothing, exits 1 and prints the line to add to `.husky/pre-commit`.
+- `bin/install-gitleaks-hook`: installs a `pre-commit` hook that runs [`gitleaks git --staged`](https://github.com/gitleaks/gitleaks) and blocks the commit if a secret is staged. It chains any existing pre-commit hook, is idempotent, honors `core.hooksPath` and can be removed with `--uninstall`. On Husky 9 it changes nothing, exits 1 and prints the line to add to `.husky/pre-commit`; that line has no version check, so use gitleaks 8.20.0 or newer.
 
 ## Install
 
@@ -14,7 +14,7 @@ git clone <this repo> && cd git-quality-metrics && chmod +x bin/*
 export PATH="$PWD/bin:$PATH"
 ```
 
-Python 3.8+ and git. The hook needs `gitleaks` 8.20.0 or newer (8.19.x does not scan staged changes, so the hook blocks the commit; if `gitleaks` is missing the hook warns and lets the commit pass, unless `GITLEAKS_HOOK_REQUIRED=1`).
+Python 3.8+ and git. The hook needs `gitleaks` 8.20.0 or newer (8.19.x does not scan staged changes, so the hook blocks the commit; if `gitleaks` reports no version number, as `go install` builds do, the hook also scans the staged lines directly; if `gitleaks` is missing the hook warns and lets the commit pass, unless `GITLEAKS_HOOK_REQUIRED=1`).
 
 ## Example
 
