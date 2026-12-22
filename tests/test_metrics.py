@@ -124,6 +124,10 @@ class RevertRate(unittest.TestCase):
         rows = json.loads(revert_rate("--json", d).stdout)
         self.assertEqual((rows[0]["commits"], rows[0]["reverts"]), (1, 1))
 
+    def test_every_form_of_roll_back_and_back_out(self):
+        d = make_repo(["Rolls back the release", "Rolling back", "Backs out change", "Backing out", "backlog outline"])
+        self.assertEqual(json.loads(revert_rate("--json", d).stdout)[0]["reverts"], 4)
+
 
 class Hook(unittest.TestCase):
     def setUp(self):

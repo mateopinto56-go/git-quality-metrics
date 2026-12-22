@@ -12,7 +12,7 @@ Exit codes: 0 ok; 1 a repository is above --max-rate; 2 usage error, or a reposi
 """
 import argparse, json, os, re, subprocess, sys
 
-DEFAULT_PATTERN = r"\b(revert(s|ed|ing)?|roll(ed)? ?back|back(ed)? out|undo(es|ne)?|revertir|revierte|deshace|vuelta atr[aá]s)\b"
+DEFAULT_PATTERN = r"\b(revert(s|ed|ing)?|roll(s|ed|ing)? ?back|back(s|ed|ing)? out|undo(es|ne)?|revertir|revierte|deshace|vuelta atr[aá]s)\b"
 
 
 def commit_subjects(path, days):
