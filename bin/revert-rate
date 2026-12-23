@@ -17,7 +17,7 @@ import argparse, json, os, re, subprocess, sys, time
 DEFAULT_PATTERN = r"\b(revert(s|ed|ing)?|roll(s|ed|ing)? ?back|back(s|ed|ing)? out|undo(es|ne)?|revertir|revierte|deshace|vuelta atr[aá]s)\b"
 
 
-def commit_subjects(path, days):
+def commit_subjects(name, path, days):
     if not path or "\0" in path:  # git -C "" is the current folder, not the one that is missing
         return None
     # not with --since: Git stops at the first old commit, so it can miss newer ones behind it, and it misreads a date before 1970
@@ -25,7 +25,7 @@ def commit_subjects(path, days):
     r = subprocess.run(["git", "-C", path, "log", "--exclude=refs/stash", "--exclude=refs/notes/*", "--all", "--no-show-signature", "--encoding=UTF-8", "--pretty=%ct %s"],
                        capture_output=True)
     if r.returncode != 0:
-        print("revert-rate: warning: git: %s" % (r.stderr.decode("utf-8", "replace").strip().split("\n")[0]), file=sys.stderr)
+        print("revert-rate: warning: %s: %s" % (name, r.stderr.decode("utf-8", "replace").strip().split("\n")[0]), file=sys.stderr)
         return None
     # only "\n" ends a commit: splitlines() and text mode would also split on \r, form feeds, U+2028, etc.
     commits = (line.partition(" ") for line in r.stdout.decode("utf-8", "replace").split("\n")[:-1])
@@ -35,7 +35,7 @@ def commit_subjects(path, days):
 def measure(repos, days, rx):
     rows = []
     for name, path in repos.items():
-        subjects = commit_subjects(path, days)
+        subjects = commit_subjects(name, path, days)
         if subjects is None:
             rows.append({"name": name, "error": "not a git repository"})
             continue

@@ -241,9 +241,9 @@ class RevertRate(unittest.TestCase):
 
     def test_says_why_git_could_not_read_a_repository(self):
         d = make_repo(["a"])
-        with unittest.mock.patch.dict(os.environ, GIT_TEST_ASSUME_DIFFERENT_OWNER="1"):  # as in a container or with sudo
-            r = revert_rate(d)
-        self.assertEqual(r.returncode, 2); self.assertIn("dubious ownership", r.stderr)
+        git(d, "config", "core.repositoryFormatVersion", "99")  # every version of Git refuses it; the check of the owner needs a newer one than the tests ask for
+        r = revert_rate(d)
+        self.assertEqual(r.returncode, 2); self.assertRegex(r.stderr, "warning: %s: .*99" % d.name)
 
     def test_days_below_one_is_a_usage_error(self):
         d = make_repo(["Revert x"])
