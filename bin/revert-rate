@@ -22,8 +22,15 @@ def commit_subjects(name, path, days):
         return None
     # not with --since: Git stops at the first old commit, so it can miss newer ones behind it, and it misreads a date before 1970
     first = int(time.time()) - days * 86400
-    r = subprocess.run(["git", "-C", path, "log", "--exclude=refs/stash", "--exclude=refs/notes/*", "--all", "--no-show-signature", "--encoding=UTF-8", "--pretty=%ct %s"],
-                       capture_output=True)
+    def log(*since):
+        return subprocess.run(["git", "-C", path, "log", "--exclude=refs/stash", "--exclude=refs/notes/*", "--all", *since, "--no-show-signature", "--encoding=UTF-8", "--pretty=%ct %s"],
+                              capture_output=True)
+    r = log()
+    if r.returncode != 0 and first > 86400:  # an old commit can be missing: Git may still read the window
+        recent = log("--since=%d days ago" % days)
+        if recent.returncode == 0:
+            r = recent
+            print("revert-rate: warning: %s: Git cannot read all of its history, so commits behind one with an old date may not be counted" % name, file=sys.stderr)
     if r.returncode != 0:
         print("revert-rate: warning: %s: %s" % (name, r.stderr.decode("utf-8", "replace").strip().split("\n")[0]), file=sys.stderr)
         return None

@@ -245,6 +245,19 @@ class RevertRate(unittest.TestCase):
         r = revert_rate(d)
         self.assertEqual(r.returncode, 2); self.assertRegex(r.stderr, "warning: %s: .*99" % d.name)
 
+    def test_a_missing_old_commit_does_not_stop_the_count(self):
+        d = make_repo([]); tree = subprocess.run(["git", "-C", str(d), "mktree"], input="", capture_output=True, text=True, check=True).stdout.strip()
+        who = "T <t@example.com> 1500000000 +0000"
+        last = subprocess.run(["git", "-C", str(d), "hash-object", "-t", "commit", "-w", "--stdin"], capture_output=True, text=True, check=True,
+                              input="tree %s\nparent %s\nauthor %s\ncommitter %s\n\nold\n" % (tree, "1" * len(tree), who, who)).stdout.strip()  # its parent does not exist
+        for i in range(22):
+            old = dict.fromkeys(("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"), "2020-01-%02dT00:00:00Z" % (i + 1)) if i < 20 else {}
+            last = git(d, "commit-tree", tree, "-p", last, "-m", "Revert %d" % i, env=old).stdout.strip()
+        git(d, "update-ref", "refs/heads/main", last)
+        r = revert_rate("--json", d)
+        self.assertEqual(json.loads(r.stdout)[0].get("commits"), 2, r.stderr); self.assertEqual(r.returncode, 0); self.assertIn("cannot read all of its history", r.stderr)
+        self.assertEqual(revert_rate("--days", "36500", d).returncode, 2)  # the whole history cannot be counted
+
     def test_days_below_one_is_a_usage_error(self):
         d = make_repo(["Revert x"])
         for days in ("0", "-1"):
