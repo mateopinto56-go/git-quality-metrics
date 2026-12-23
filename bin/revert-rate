@@ -18,14 +18,15 @@ DEFAULT_PATTERN = r"\b(revert(s|ed|ing)?|roll(s|ed|ing)? ?back|back(s|ed|ing)? o
 
 
 def commit_subjects(path, days):
-    # Git misreads a date before 1970 and can leave every commit out: a window that long is the whole history
-    since = ["--since=%d days ago" % days] if days < time.time() // 86400 - 1 else []
-    r = subprocess.run(["git", "-C", path, "log", "--exclude=refs/stash", "--exclude=refs/notes/*", "--all", *since, "--no-show-signature", "--encoding=UTF-8", "--pretty=%s"],
+    # not with --since: Git stops at the first old commit, so it can miss newer ones behind it, and it misreads a date before 1970
+    first = int(time.time()) - days * 86400
+    r = subprocess.run(["git", "-C", path, "log", "--exclude=refs/stash", "--exclude=refs/notes/*", "--all", "--no-show-signature", "--encoding=UTF-8", "--pretty=%ct %s"],
                        capture_output=True)
     if r.returncode != 0:
         return None
     # only "\n" ends a commit: splitlines() and text mode would also split on \r, form feeds, U+2028, etc.
-    return r.stdout.decode("utf-8", "replace").split("\n")[:-1]
+    commits = (line.partition(" ") for line in r.stdout.decode("utf-8", "replace").split("\n")[:-1])
+    return [subject for date, _, subject in commits if int(date or 0) >= first]
 
 
 def measure(repos, days, rx):

@@ -220,6 +220,12 @@ class RevertRate(unittest.TestCase):
         self.assertIn("has no commits in the last 7 days", r.stderr)
         self.assertNotIn("no commits", revert_rate("--json", d).stderr)
 
+    def test_an_old_date_does_not_hide_the_commits_behind_it(self):
+        d = make_repo(["Revert a"])
+        for i in range(12): git(d, "commit", "-q", "--allow-empty", "-m", "b", env=dict.fromkeys(("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"), "2020-01-%02dT00:00:00Z" % (12 - i)))
+        r = revert_rate("--json", "--max-rate", "10", d)
+        self.assertEqual([(x["commits"], x["reverts"]) for x in json.loads(r.stdout)], [(1, 1)]); self.assertEqual(r.returncode, 1, r.stderr)
+
     def test_days_below_one_is_a_usage_error(self):
         d = make_repo(["Revert x"])
         for days in ("0", "-1"):
