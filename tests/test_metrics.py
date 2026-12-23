@@ -311,6 +311,10 @@ class RevertRate(unittest.TestCase):
 
 
 class Hook(unittest.TestCase):
+    def test_an_empty_repo_is_not_the_current_folder(self):
+        r = subprocess.run(["bash", str(BIN / "install-gitleaks-hook"), ""], capture_output=True, text=True, cwd=self.repo)
+        self.assertEqual(r.returncode, 2, r.stdout); self.assertIn("REPO is empty", r.stderr); self.assertFalse((self.repo / ".git/hooks/pre-commit").exists())
+
     def setUp(self):
         self.repo = make_repo(["init"])
         self.stub_dir = Path(tempfile.mkdtemp())
