@@ -94,10 +94,12 @@ def main(argv=None):
     for p in a.repos:
         full = os.path.abspath(p)
         name = os.path.basename(full)
-        if name in repos:  # same directory name: add the parent, then fall back to the full path
+        if name in repos:  # same directory name: add the parent, then fall back to the path as given
             name = os.path.join(os.path.basename(os.path.dirname(full)), name)
         if name in repos:
-            name = full
+            name = p
+        while name in repos and os.path.abspath(repos[name]) != full:  # that path can be the name of another row, which would be lost
+            name = "./" + name
         repos[name] = p
     if not repos:
         ap.error("give at least one repository path or --config")

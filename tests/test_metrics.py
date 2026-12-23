@@ -83,8 +83,22 @@ class RevertRate(unittest.TestCase):
             d = top / path; d.mkdir(parents=True); git(d, "init", "-q", "-b", "main"); git(d, "commit", "-q", "--allow-empty", "-m", subject)
         r = subprocess.run([sys.executable, str(BIN / "revert-rate"), "--json", "--max-rate", "10", str(top / "n1/app"), str(top / "n2/x/app"), "x/app"],
                            capture_output=True, text=True, cwd=top / "n3")
-        self.assertEqual([x["name"] for x in json.loads(r.stdout)], ["app", os.path.join("x", "app"), str(top / "n3/x/app")])
+        self.assertEqual([x["name"] for x in json.loads(r.stdout)], ["app", os.path.join("x", "app"), "./x/app"])
         self.assertEqual(r.returncode, 1)  # the second one is above the limit
+
+    def test_the_table_does_not_show_a_path_that_was_not_given(self):
+        top = Path(tempfile.mkdtemp()).resolve()
+        for path in ("n1/x/app", "n2/x/app", "n3/x/app", "n4/x/app"):
+            d = top / path; d.mkdir(parents=True); git(d, "init", "-q", "-b", "main"); git(d, "commit", "-q", "--allow-empty", "-m", path)
+        def names(cwd, *args):
+            table, as_json = (subprocess.run([sys.executable, str(BIN / "revert-rate"), *flag, *args], capture_output=True, text=True, cwd=cwd).stdout for flag in ((), ("--json",)))
+            return table, as_json, [x["name"] for x in json.loads(as_json)]
+        table, as_json, found = names(top, "n1/x/app", "n2/x/app", "n3/x/app", "n4/x/app")
+        self.assertEqual(found, ["app", "x/app", "n3/x/app", "n4/x/app"]); self.assertNotIn(str(top), table + as_json)
+        table, as_json, found = names(top / "n3", "../n1/x/app", "../n2/x/app", "x/app", "./x/app", "../n4/x/app")
+        self.assertEqual(found, ["app", "x/app", "./x/app", "../n4/x/app"]); self.assertNotIn(str(top), table + as_json)  # x/app and ./x/app are one repository
+        _, _, found = names(top, *(str(top / n / "x/app") for n in ("n1", "n2", "n3")))
+        self.assertEqual(found, ["app", "x/app", str(top / "n3/x/app")])  # given in full, shown in full
 
     def test_max_rate_exit_code(self):
         d = make_repo(["Revert x", "a"])
