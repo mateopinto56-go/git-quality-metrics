@@ -104,7 +104,10 @@ def main(argv=None):
         repos[name] = p
     if not repos:
         ap.error("give at least one repository path or --config")
-    rows = measure(repos, a.days, rx)
+    try:
+        rows = measure(repos, a.days, rx)
+    except OSError as e:
+        ap.error("cannot run git: %s" % e.strerror)  # exit 1 would mean that a repository is above the limit
     print(json.dumps(rows, indent=2) if a.json else render(rows, a.days))
     if any("error" in r for r in rows):
         return 2

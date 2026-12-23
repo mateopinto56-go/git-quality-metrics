@@ -226,6 +226,12 @@ class RevertRate(unittest.TestCase):
         r = revert_rate("--json", "--max-rate", "10", d)
         self.assertEqual([(x["commits"], x["reverts"]) for x in json.loads(r.stdout)], [(1, 1)]); self.assertEqual(r.returncode, 1, r.stderr)
 
+    def test_without_git_is_an_error_and_not_a_high_rate(self):
+        d = make_repo(["a"])
+        with unittest.mock.patch.dict(os.environ, PATH=tempfile.mkdtemp()):
+            r = revert_rate("--max-rate", "50", d)
+        self.assertEqual(r.returncode, 2, r.stderr); self.assertIn("cannot run git", r.stderr); self.assertNotIn("Traceback", r.stderr)
+
     def test_days_below_one_is_a_usage_error(self):
         d = make_repo(["Revert x"])
         for days in ("0", "-1"):
