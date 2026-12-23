@@ -296,6 +296,12 @@ class RevertRate(unittest.TestCase):
             config.write_text(text); r = revert_rate("--config", config)
             self.assertEqual(r.returncode, 2, r.stderr); self.assertIn("not valid text", r.stderr); self.assertNotIn("Traceback", r.stderr)
 
+    @unittest.skipUnless(os.name == "posix", "no sh")
+    def test_a_warning_does_not_go_into_the_table_when_stderr_is_closed(self):
+        d = make_repo(["a"]); (d / "sub").mkdir()
+        r = subprocess.run(["sh", "-c", 'exec "$@" 2>&-', "sh", sys.executable, str(BIN / "revert-rate"), "--json", str(d / "sub")], capture_output=True, text=True)
+        self.assertEqual((r.returncode, json.loads(r.stdout)[0]["commits"]), (0, 1))
+
     def test_days_below_one_is_a_usage_error(self):
         d = make_repo(["Revert x"])
         for days in ("0", "-1"):
