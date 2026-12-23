@@ -6,32 +6,66 @@
 A high revert rate is a cheap signal of low-quality or rushed changes. For every repository it counts,
 over the last N days and across all branches, the commits whose subject matches the pattern
 (default: revert, rollback, back out, undo; plus revertir, revierte, deshace, vuelta atrás), against all commits.
+A number of days that goes back past 1970, such as 36500, counts the whole history.
 Repositories come from the arguments and/or a JSON file {"name": "/path/to/repo", ...}.
 Exit codes: 0 ok; 1 a repository is above --max-rate; 2 usage error, or a repository could not be read
 (the table is still printed; this applies with or without --max-rate). A folder inside another repository
-measures that outer repository, so give the repository root.
+measures that outer repository and prints a warning, so give the repository root.
 """
-import argparse, json, os, re, subprocess, sys
+import argparse, json, os, re, subprocess, sys, time
 
 DEFAULT_PATTERN = r"\b(revert(s|ed|ing)?|roll(s|ed|ing)? ?back|back(s|ed|ing)? out|undo(es|ne)?|revertir|revierte|deshace|vuelta atr[aá]s)\b"
 
 
-def commit_subjects(path, days):
-    r = subprocess.run(["git", "-C", path, "log", "--exclude=refs/stash", "--exclude=refs/notes/*", "--all", "--since=%d days ago" % days, "--no-show-signature", "--encoding=UTF-8", "--pretty=%s"],
-                       capture_output=True)
-    if r.returncode != 0:
+def tell(text):
+    """Write to stderr. If nobody reads it or the disk is full, the text is lost: it must not change the table or the exit code."""
+    try:
+        print(text, file=sys.stderr, flush=True)
+    except OSError:
+        sys.stderr = open(os.devnull, "w", errors="backslashreplace")  # or Python would try again at the end, and exit with 120
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        self.color = False  # Python 3.14 decides it by looking at stdout
+        tell("%s%s: error: %s" % (self.format_usage(), self.prog, message))
+        sys.exit(2)
+
+
+def commit_subjects(name, path, days):
+    if not path or "\0" in path:  # git -C "" is the current folder, not the one that is missing
+        return None
+    # not with --since: Git stops at the first old commit, so it can miss newer ones behind it, and it misreads a date before 1970.
+    # not with %ct: it is empty for a date without a time zone, which --timestamp and --since can read
+    first = int(time.time()) - days * 86400
+    def log(*since):
+        return subprocess.run(["git", "-C", path, "rev-list", "--exclude=refs/stash", "--exclude=refs/notes/*", "--all", *since, "--timestamp", "--encoding=UTF-8", "--pretty=tformat: %s"],
+                              capture_output=True)
+    r = log()
+    if r.returncode != 0 and first > 86400 and log("--since=%d days ago" % days).returncode == 0:
+        # a commit is missing, not one that --since reaches: what Git listed before it stopped has all that --since finds, and more
+        tell("revert-rate: warning: %s: Git cannot read all of its history, so commits behind one with an old date may not be counted" % name)
+    elif r.returncode != 0:
+        why = r.stderr.decode("utf-8", "replace").strip().split("\n")
+        tell("revert-rate: warning: %s: %s" % (name, next((x for x in why if x.startswith("fatal:")), why[0])))
         return None
     # only "\n" ends a commit: splitlines() and text mode would also split on \r, form feeds, U+2028, etc.
-    return r.stdout.decode("utf-8", "replace").split("\n")[:-1]
+    lines = r.stdout.decode("utf-8", "replace").split("\n")  # two for each commit: "<date> commit <hash>" and " <subject>"
+    return [subject[1:] for head, subject in zip(lines[::2], lines[1::2]) if subject and int(head.split()[0]) >= first]
 
 
 def measure(repos, days, rx):
     rows = []
     for name, path in repos.items():
-        subjects = commit_subjects(path, days)
+        subjects = commit_subjects(name, path, days)
         if subjects is None:
             rows.append({"name": name, "error": "not a git repository"})
             continue
+        # empty at the root of a repository
+        if subprocess.run(["git", "-C", path, "rev-parse", "--show-prefix"], capture_output=True).stdout.strip():
+            tell("revert-rate: warning: %s is a folder inside a repository; its row counts the whole repository" % name)
+        if subprocess.run(["git", "-C", path, "rev-parse", "--is-shallow-repository"], capture_output=True).stdout.strip() == b"true":
+            tell("revert-rate: warning: %s is a shallow clone; only the commits that were fetched are counted" % name)
         n = len(subjects)
         rev = sum(1 for s in subjects if rx.search(s))
         rows.append({"name": name, "commits": n, "reverts": rev, "rate": (100.0 * rev / n) if n else None})
@@ -62,7 +96,11 @@ def load_config(ap, path):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="revert-rate", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    if sys.stderr is None:  # closed: print() would send the warnings to stdout, into the table
+        sys.stderr = open(os.devnull, "w", errors="backslashreplace")
+    for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE"):
+        os.environ.pop(k, None)  # Git sets them for its hooks, and they win over the paths given here
+    ap = Parser(prog="revert-rate", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("repos", nargs="*")
     ap.add_argument("--days", type=int, default=7)
     ap.add_argument("--config")
@@ -72,27 +110,43 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.days < 1:
         ap.error("--days must be 1 or more")
+    if a.max_rate is not None and not a.max_rate >= 0:  # also rejects nan, which no rate is ever above
+        ap.error("--max-rate must be 0 or more")
     try:
         rx = re.compile(a.pattern, re.I)
     except re.error as e:
         ap.error("invalid --pattern: %s" % e)
     repos = {}
+    if a.config == "":  # a variable without a value: its repositories would be skipped without a word
+        ap.error("--config is empty: give a file, or leave the option out")
     if a.config:
         repos.update(load_config(ap, a.config))
     for p in a.repos:
+        if not p:
+            repos['""'] = p
+            continue
         full = os.path.abspath(p)
         name = os.path.basename(full)
         if name in repos:  # same directory name: add the parent, then fall back to the path as given
             name = os.path.join(os.path.basename(os.path.dirname(full)), name)
         if name in repos:
             name = p
+        while name in repos and os.path.abspath(repos[name]) != full:  # that path can be the name of another row, which would be lost
+            name = "./" + name
         repos[name] = p
     if not repos:
         ap.error("give at least one repository path or --config")
-    rows = measure(repos, a.days, rx)
+    try:
+        rows = measure(repos, a.days, rx)
+    except OSError as e:
+        ap.error("cannot run git: %s" % e.strerror)  # exit 1 would mean that a repository is above the limit
     print(json.dumps(rows, indent=2) if a.json else render(rows, a.days))
     if any("error" in r for r in rows):
         return 2
+    if a.max_rate is not None:
+        for r in rows:
+            if r.get("commits") == 0:
+                tell("revert-rate: warning: %s has no commits in the last %d days, so --max-rate had nothing to check" % (r["name"], a.days))
     if a.max_rate is not None and any(r.get("rate") is not None and r["rate"] > a.max_rate for r in rows):
         return 1
     return 0

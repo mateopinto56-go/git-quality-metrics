@@ -2,10 +2,10 @@
 
 # git-quality-metrics
 
-Dos herramientas de git pequeñas para mantener honesta una base de código. `revert-rate` solo necesita Python y git; el hook necesita además `gitleaks`.
+Dos herramientas de git pequeñas. Una mide cuántos commits recientes deshacen trabajo previo; la otra instala un hook que detiene un commit cuando `gitleaks` encuentra en él un posible secreto. `revert-rate` solo necesita Python y git; el hook necesita además `gitleaks`.
 
-- `bin/revert-rate`: la proporción de commits que **deshacen trabajo previo** (revert, rollback, back out, undo y cuatro formas en español: «revertir», «revierte», «deshace» y «vuelta atrás»), por repositorio, en los últimos N días y en todas las ramas. Una tasa creciente es una señal barata de cambios apresurados o de baja calidad. Solo lectura; tabla markdown o JSON; `--max-rate` la convierte en una puerta de CI. En GitHub Actions pon `fetch-depth: 0` en `actions/checkout`, que por defecto trae un solo commit; un repositorio sin commits en la ventana pasa. Una ruta que no es un repositorio git legible aparece en la salida y sale con 2, con o sin `--max-rate`.
-- `bin/install-gitleaks-hook`: instala un hook `pre-commit` que ejecuta [`gitleaks git --staged`](https://github.com/gitleaks/gitleaks) y bloquea el commit si gitleaks encuentra un posible secreto en lo preparado. Conserva el pre-commit existente y lo corre primero si es ejecutable, no se instala encima de otro hook si ya hay un archivo `pre-commit.chained`, es idempotente, respeta `core.hooksPath` y se quita con `--uninstall`. Si `core.hooksPath` es una carpeta de fuera del repositorio, o una ruta absoluta en tu configuración global o de sistema de Git, no cambia nada y sale con 1: el hook se ejecutaría en todos los repositorios que usan esa carpeta. Añade `--shared` para instalarlo ahí de todos modos; `--uninstall` lo quita entonces para todos. Con Husky 9 no cambia nada, sale con 1 y muestra la línea que hay que añadir a `.husky/pre-commit`; esa línea no comprueba la versión: usa gitleaks 8.20.0 o posterior.
+- `bin/revert-rate`: la proporción de commits que **deshacen trabajo previo** (revert, rollback, back out, undo y cuatro formas en español: «revertir», «revierte», «deshace» y «vuelta atrás»), por repositorio, en los últimos N días (`--days`, 7 por defecto; con `--days 36500` cuenta todo el historial) y en todas las ramas. Una tasa creciente es una señal barata de cambios apresurados o de baja calidad. Solo lectura; tabla markdown o JSON; `--max-rate` la convierte en una puerta de CI. En GitHub Actions pon `fetch-depth: 0` en `actions/checkout`, que por defecto trae un solo commit (un clon superficial da un aviso); un repositorio sin commits en la ventana pasa, con un aviso. Una ruta que no es un repositorio git legible aparece en la salida y sale con 2, con o sin `--max-rate`. Una carpeta de dentro de un repositorio mide ese repositorio entero y muestra un aviso.
+- `bin/install-gitleaks-hook`: instala un hook `pre-commit` que ejecuta [`gitleaks git --staged`](https://github.com/gitleaks/gitleaks) y bloquea el commit si gitleaks encuentra un posible secreto en lo preparado. Conserva el pre-commit existente y lo corre primero si es ejecutable, no se instala encima de otro hook si ya hay un archivo `pre-commit.chained`, es idempotente, respeta `core.hooksPath` y se quita con `--uninstall`. Si `core.hooksPath` es una carpeta de fuera del repositorio, o una ruta absoluta en tu configuración global o de sistema de Git, no cambia nada y sale con 1: el hook se ejecutaría en todos los repositorios que usan esa carpeta. Una ruta relativa en esa configuración se acepta si no sale del repositorio, porque así cada repositorio tiene su propia carpeta. Añade `--shared` para instalarlo ahí de todos modos; `--uninstall` lo quita entonces para todos. Con Husky 9 no cambia nada, sale con 1 y muestra la línea que hay que añadir a `.husky/pre-commit`; esa línea no comprueba la versión: usa gitleaks 8.20.0 o posterior.
 
 ## Instalación
 
@@ -14,18 +14,18 @@ git clone https://github.com/mateopinto56-go/git-quality-metrics.git && cd git-q
 export PATH="$PWD/bin:$PATH"
 ```
 
-Python 3.8+ y git (2.31 o posterior para instalar el hook). El hook necesita `gitleaks` 8.20.0 o posterior (8.19.x no revisa lo preparado, así que el hook bloquea el commit; si `gitleaks` no dice su número de versión, como al instalarlo con `go install`, el hook revisa además directamente las líneas preparadas; si falta `gitleaks`, avisa y deja pasar el commit, salvo con `GITLEAKS_HOOK_REQUIRED=1`).
+Python 3.8+ y git (2.31 o posterior para instalar el hook). El hook necesita `gitleaks` 8.20.0 o posterior (las anteriores no admiten `gitleaks git --staged`, la orden que usa este hook, así que el hook bloquea el commit y lo dice; si `gitleaks` no dice su número de versión, como al instalarlo con `go install`, el hook revisa además directamente las líneas preparadas; si falta `gitleaks`, avisa y deja pasar el commit, salvo con `GITLEAKS_HOOK_REQUIRED=1`).
 
 ## Ejemplo
 
 ```sh
 revert-rate --days 14 ~/code/my-app ~/code/my-library
-revert-rate --config examples/repos.example.json --max-rate 15   # sale 1 si algún repo pasa del 15 %, 2 si uno no se puede leer
+revert-rate --config examples/repos.example.json --max-rate 15
 install-gitleaks-hook ~/code/my-app
 install-gitleaks-hook --uninstall ~/code/my-app
 ```
 
-`~/code/my-app` y `~/code/my-library` son marcadores de tus propios repositorios. Antes de usar `--config`, edita `examples/repos.example.json` (o una copia) y cambia los valores `/path/to/...` por rutas reales de repositorios; sin cambiarlo, los marca como no repositorios git y sale con `2`.
+`~/code/my-app` y `~/code/my-library` son marcadores de tus propios repositorios. Antes de usar `--config`, edita `examples/repos.example.json` (o una copia) y cambia los valores `/path/to/...` por rutas reales de repositorios; sin cambiarlo, los marca como no repositorios git y sale con `2`. Con `--max-rate 15` sale con `1` si algún repositorio pasa del 15 %, y con `2` si uno no se puede leer.
 
 Salida de ejemplo:
 

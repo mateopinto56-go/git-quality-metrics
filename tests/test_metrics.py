@@ -1,4 +1,4 @@
-import json, os, subprocess, sys, tempfile, unittest, unittest.mock
+import json, os, shutil, subprocess, sys, tempfile, time, unittest, unittest.mock
 from pathlib import Path
 
 BIN = Path(__file__).resolve().parent.parent / "bin"
@@ -17,6 +17,18 @@ def make_repo(subjects):
     for i, s in enumerate(subjects):
         (d / ("f%d.txt" % i)).write_text(str(i))
         git(d, "add", "-A"); git(d, "commit", "-q", "-m", s)
+    return d
+
+
+def raw_commits(*commits):
+    """A repository with one line of commits (subject, date as it is stored, optional parent), written as objects: git commit fixes the dates."""
+    d = make_repo([]); last = None
+    def write(kind, text): return subprocess.run(["git", "-C", str(d), "hash-object", "-t", kind, "-w", "--stdin", "--literally"], input=text, capture_output=True, text=True, check=True).stdout.strip()
+    tree = write("tree", "")
+    for subject, date, *parent in commits:
+        last = parent[0] if parent else last
+        last = write("commit", "tree %s\n%sauthor T <t@example.com> %s\ncommitter T <t@example.com> %s\n\n%s\n" % (tree, "parent %s\n" % last if last else "", date, date, subject))
+    git(d, "update-ref", "refs/heads/main", last)
     return d
 
 
@@ -41,7 +53,7 @@ class RevertRate(unittest.TestCase):
         gpg = d / ".git" / "fake-gpg"  # no real keys: fakes both signing and verifying
         gpg.write_text("#!/bin/sh\ncase \"$*\" in\n*--verify*) echo 'gpg: Signature made today' >&2; echo 'gpg: Good signature' >&2\n"
                        "  echo '[GNUPG:] GOODSIG 0 T' ;;\n*) cat >/dev/null; printf -- '-----BEGIN PGP SIGNATURE-----\\nx\\n-----END PGP SIGNATURE-----\\n'\n"
-                       "  echo '[GNUPG:] SIG_CREATED ' >&2 ;;\nesac\n")
+                       "  echo >&2; echo '[GNUPG:] SIG_CREATED ' >&2 ;;\nesac\n")  # Git 2.32 wants a line before it
         gpg.chmod(0o755)
         for k, v in (("gpg.format", "openpgp"), ("gpg.program", str(gpg)), ("user.signingkey", "fake"), ("log.showSignature", "true")):
             git(d, "config", k, v)
@@ -77,6 +89,29 @@ class RevertRate(unittest.TestCase):
         self.assertEqual(rows[0]["name"], "app")
         self.assertNotEqual(rows[0]["name"], rows[1]["name"])
 
+    def test_a_third_repository_with_the_same_name_is_not_lost(self):
+        top = Path(tempfile.mkdtemp()).resolve()
+        for path, subject in (("n1/app", "a"), ("n2/x/app", "Revert x"), ("n3/x/app", "a")):
+            d = top / path; d.mkdir(parents=True); git(d, "init", "-q", "-b", "main"); git(d, "commit", "-q", "--allow-empty", "-m", subject)
+        r = subprocess.run([sys.executable, str(BIN / "revert-rate"), "--json", "--max-rate", "10", str(top / "n1/app"), str(top / "n2/x/app"), "x/app"],
+                           capture_output=True, text=True, cwd=top / "n3")
+        self.assertEqual([x["name"] for x in json.loads(r.stdout)], ["app", os.path.join("x", "app"), "./x/app"])
+        self.assertEqual(r.returncode, 1)  # the second one is above the limit
+
+    def test_the_table_does_not_show_a_path_that_was_not_given(self):
+        top = Path(tempfile.mkdtemp()).resolve()
+        for path in ("n1/x/app", "n2/x/app", "n3/x/app", "n4/x/app"):
+            d = top / path; d.mkdir(parents=True); git(d, "init", "-q", "-b", "main"); git(d, "commit", "-q", "--allow-empty", "-m", path)
+        def names(cwd, *args):
+            table, as_json = (subprocess.run([sys.executable, str(BIN / "revert-rate"), *flag, *args], capture_output=True, text=True, cwd=cwd).stdout for flag in ((), ("--json",)))
+            return table, as_json, [x["name"] for x in json.loads(as_json)]
+        table, as_json, found = names(top, "n1/x/app", "n2/x/app", "n3/x/app", "n4/x/app")
+        self.assertEqual(found, ["app", "x/app", "n3/x/app", "n4/x/app"]); self.assertNotIn(str(top), table + as_json)
+        table, as_json, found = names(top / "n3", "../n1/x/app", "../n2/x/app", "x/app", "./x/app", "../n4/x/app")
+        self.assertEqual(found, ["app", "x/app", "./x/app", "../n4/x/app"]); self.assertNotIn(str(top), table + as_json)  # x/app and ./x/app are one repository
+        _, _, found = names(top, *(str(top / n / "x/app") for n in ("n1", "n2", "n3")))
+        self.assertEqual(found, ["app", "x/app", str(top / "n3/x/app")])  # given in full, shown in full
+
     def test_max_rate_exit_code(self):
         d = make_repo(["Revert x", "a"])
         self.assertEqual(revert_rate("--max-rate", "10", d).returncode, 1)
@@ -94,6 +129,25 @@ class RevertRate(unittest.TestCase):
         r = revert_rate("--config", cfg)
         self.assertIn("alpha", r.stdout); self.assertIn("not a git repository", r.stdout)
         self.assertEqual(r.returncode, 2)
+
+    def test_folder_inside_a_repository_gives_a_warning(self):
+        d = make_repo(["a"]); (d / "sub").mkdir()
+        r = revert_rate("--json", d, d / "sub")
+        self.assertEqual(r.returncode, 0); self.assertEqual([x["commits"] for x in json.loads(r.stdout)], [1, 1])
+        self.assertEqual(r.stderr.count("whole repository"), 1, r.stderr); self.assertIn("sub is a folder inside", r.stderr)
+
+    def test_a_git_dir_in_the_environment_is_ignored(self):
+        other, d = make_repo(["a", "b", "c"]), make_repo(["Revert x"])
+        with unittest.mock.patch.dict(os.environ, GIT_DIR=str(other / ".git")):  # Git sets it for its hooks
+            rows = json.loads(revert_rate("--json", d).stdout)
+        self.assertEqual((rows[0]["commits"], rows[0]["reverts"]), (1, 1))
+
+    def test_shallow_clone_gives_a_warning(self):
+        d = make_repo(["Revert x", "a"]); clone = Path(tempfile.mkdtemp()) / "clone"
+        git(d, "clone", "-q", "--depth", "1", d.as_uri(), str(clone))
+        r = revert_rate("--json", "--max-rate", "10", clone)
+        self.assertEqual(json.loads(r.stdout)[0]["commits"], 1); self.assertIn("shallow clone", r.stderr)
+        self.assertNotIn("shallow clone", revert_rate("--json", d).stderr)
 
     def test_unreadable_repo_fails_max_rate_gate(self):
         d = make_repo(["a"])
@@ -126,10 +180,10 @@ class RevertRate(unittest.TestCase):
         self.assertAlmostEqual(rows[0]["rate"], 50.0)
 
     def test_non_utf8_subject_does_not_crash(self):
-        # fake `git` that prints a Latin-1 subject, so no real repository is needed
+        # fake `git` that prints a date and a Latin-1 subject, so no real repository is needed
         stub_dir = Path(tempfile.mkdtemp())
         stub = stub_dir / "git"
-        stub.write_text('#!/bin/sh\nprintf "caf\\351 revert\\nok\\n"\n'); stub.chmod(0o755)
+        stub.write_text('#!/bin/sh\nnow=$(date +%s); printf "$now commit 1\\n caf\\351 revert\\n$now commit 2\\n ok\\n"\n'); stub.chmod(0o755)
         r = subprocess.run([sys.executable, str(BIN / "revert-rate"), "--json", "x"], capture_output=True, text=True,
                            env={**os.environ, "PATH": str(stub_dir) + os.pathsep + os.environ["PATH"]})
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -152,6 +206,121 @@ class RevertRate(unittest.TestCase):
         d = make_repo(["Rolls back the release", "Rolling back", "Backs out change", "Backing out", "backlog outline"])
         self.assertEqual(json.loads(revert_rate("--json", d).stdout)[0]["reverts"], 4)
 
+    def test_a_window_longer_than_the_unix_epoch_counts_all_the_history(self):
+        d = make_repo(["a"])
+        old = {"GIT_AUTHOR_DATE": "2001-01-01T00:00:00", "GIT_COMMITTER_DATE": "2001-01-01T00:00:00"}
+        git(d, "commit", "-q", "--amend", "-m", "a", env=old); git(d, "commit", "-q", "--allow-empty", "-m", "Revert a")
+        epoch = int(time.time() // 86400)  # days since 1970: Git reads an earlier date as a recent one
+        for days in (epoch - 30, epoch - 1, epoch, epoch + 1, epoch + 11, 30000, 36500, 99999, 10**12, 10**30):
+            with self.subTest(days=days):
+                r = revert_rate("--json", "--days", days, "--max-rate", "10", d)
+                self.assertEqual((r.returncode, json.loads(r.stdout)[0]["commits"]), (1, 2), r.stderr)
+
+    def test_max_rate_that_can_never_work_is_a_usage_error(self):
+        d = make_repo(["Revert x", "a"])
+        for bad in ("nan", "-nan", "-1", "-inf"):
+            with self.subTest(max_rate=bad):
+                r = revert_rate("--max-rate=" + bad, d)
+                self.assertEqual(r.returncode, 2); self.assertIn("--max-rate must be 0 or more", r.stderr)
+        self.assertEqual(revert_rate("--max-rate", "0", d).returncode, 1)
+        self.assertEqual(revert_rate("--max-rate", "inf", d).returncode, 0)  # no limit
+
+    def test_max_rate_with_no_commits_passes_with_a_warning(self):
+        d = make_repo([])
+        r = revert_rate("--json", "--max-rate", "10", d)
+        self.assertEqual((r.returncode, json.loads(r.stdout)[0]["commits"]), (0, 0))
+        self.assertIn("has no commits in the last 7 days", r.stderr)
+        self.assertNotIn("no commits", revert_rate("--json", d).stderr)
+
+    def test_an_old_date_does_not_hide_the_commits_behind_it(self):
+        d = make_repo(["Revert a"])
+        for i in range(12): git(d, "commit", "-q", "--allow-empty", "-m", "b", env=dict.fromkeys(("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"), "2020-01-%02dT00:00:00Z" % (12 - i)))
+        r = revert_rate("--json", "--max-rate", "10", d)
+        self.assertEqual([(x["commits"], x["reverts"]) for x in json.loads(r.stdout)], [(1, 1)]); self.assertEqual(r.returncode, 1, r.stderr)
+
+    def test_without_git_is_an_error_and_not_a_high_rate(self):
+        d = make_repo(["a"])
+        with unittest.mock.patch.dict(os.environ, PATH=tempfile.mkdtemp()):
+            r = revert_rate("--max-rate", "50", d)
+        self.assertEqual(r.returncode, 2, r.stderr); self.assertIn("cannot run git", r.stderr); self.assertNotIn("Traceback", r.stderr)
+
+    def test_an_empty_path_is_not_the_current_folder(self):
+        d = make_repo(["a"]); config = d / "repos.json"; config.write_text(json.dumps({"app": "", "null": "a\0b", "good": str(d)}))
+        for args, names in ((("", str(d)), ['""', d.name]), (("--config", str(config)), ["app", "null", "good"])):
+            r = subprocess.run([sys.executable, str(BIN / "revert-rate"), "--json", *args], capture_output=True, text=True, cwd=d)
+            self.assertEqual(r.returncode, 2, r.stderr); rows = json.loads(r.stdout)
+            self.assertEqual([x["name"] for x in rows], names); self.assertEqual([x.get("commits") for x in rows], [None] * (len(rows) - 1) + [1])
+
+    def test_says_why_git_could_not_read_a_repository(self):
+        d = make_repo(["a"])
+        git(d, "config", "core.repositoryFormatVersion", "99")  # every version of Git refuses it; the check of the owner needs a newer one than the tests ask for
+        r = revert_rate(d)
+        self.assertEqual(r.returncode, 2); self.assertRegex(r.stderr, "warning: %s: .*99" % d.name)
+        r = revert_rate(raw_commits(("a", "%d +0000" % time.time(), "1" * 40)))  # Git writes an "error:" line first
+        self.assertEqual(r.returncode, 2); self.assertRegex(r.stderr, "warning: .*: fatal: ")
+
+    def test_a_missing_old_commit_does_not_stop_the_count(self):
+        d = make_repo([]); tree = subprocess.run(["git", "-C", str(d), "mktree"], input="", capture_output=True, text=True, check=True).stdout.strip()
+        who = "T <t@example.com> 1500000000 +0000"
+        last = subprocess.run(["git", "-C", str(d), "hash-object", "-t", "commit", "-w", "--stdin"], capture_output=True, text=True, check=True,
+                              input="tree %s\nparent %s\nauthor %s\ncommitter %s\n\nold\n" % (tree, "1" * len(tree), who, who)).stdout.strip()  # its parent does not exist
+        for i in range(22):
+            old = dict.fromkeys(("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"), "2020-01-%02dT00:00:00Z" % (i + 1)) if i < 20 else {}
+            last = git(d, "commit-tree", tree, "-p", last, "-m", "Revert %d" % i, env=old).stdout.strip()
+        git(d, "update-ref", "refs/heads/main", last)
+        r = revert_rate("--json", d)
+        self.assertEqual(json.loads(r.stdout)[0].get("commits"), 2, r.stderr); self.assertEqual(r.returncode, 0); self.assertIn("cannot read all of its history", r.stderr)
+        self.assertEqual(revert_rate("--days", "36500", d).returncode, 2)  # the whole history cannot be counted
+
+    def test_a_date_without_a_time_zone_is_read(self):
+        now = int(time.time())  # old imports left commits like this; %ct is empty for them, but --since knows their date
+        d = raw_commits(("Revert old", 1500000000), ("a", "%d +0000" % (now - 200)), ("Revert a", now - 100))
+        r = revert_rate("--json", "--max-rate", "10", d)
+        self.assertEqual([(x["commits"], x["reverts"]) for x in json.loads(r.stdout)], [(2, 1)]); self.assertEqual(r.returncode, 1, r.stderr)
+
+    def test_a_missing_old_commit_does_not_discard_what_git_could_read(self):
+        now = int(time.time())
+        d = raw_commits(("old", "1500000000 +0000", "1" * 40), ("Revert a", "%d +0000" % (now - 100)), ("b", "1580000000 +0000"))  # b hides the revert from --since
+        r = revert_rate("--json", "--max-rate", "10", d)
+        self.assertEqual([(x.get("commits"), x.get("reverts")) for x in json.loads(r.stdout)], [(1, 1)]); self.assertEqual(r.returncode, 1, r.stderr); self.assertIn("cannot read all of its history", r.stderr)
+        d = raw_commits(("Revert a", "%d +0000" % (now - 100), "1" * 40), ("b", "%d +0000" % (now - 50)))  # the gap is inside the window
+        self.assertEqual(revert_rate("--json", d).returncode, 2)
+
+    def test_an_empty_config_is_a_usage_error(self):
+        r = revert_rate("--max-rate", "10", "--config", "", make_repo(["a"]))  # --config "$CFG" with CFG unset: its repositories would be skipped without a word
+        self.assertEqual(r.returncode, 2, r.stdout); self.assertIn("--config is empty", r.stderr)
+
+    @unittest.skipUnless(os.name == "posix", "no sh")
+    def test_a_warning_does_not_go_into_the_table_when_stderr_is_closed(self):
+        d = make_repo(["a"]); (d / "sub").mkdir()
+        r = subprocess.run(["sh", "-c", 'exec "$@" 2>&-', "sh", sys.executable, str(BIN / "revert-rate"), "--json", str(d / "sub")], capture_output=True, text=True)
+        self.assertEqual((r.returncode, json.loads(r.stdout)[0]["commits"]), (0, 1))
+        r = subprocess.run(["sh", "-c", 'exec "$@" 2>&-', "sh", sys.executable, str(BIN / "revert-rate"), "--json", os.fsdecode(b"caf\xe9")], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2, r.stdout); self.assertIn("error", json.loads(r.stdout)[0])
+
+    @unittest.skipUnless(os.name == "posix", "no pipes")
+    def test_a_message_that_nobody_reads_does_not_change_the_result(self):
+        d = make_repo(["a"]); (d / "sub").mkdir()
+        for unbuffered in ("", "1"):  # without a buffer the write fails at once; with one, it can fail when Python ends
+            for args, code in ((["--json", d / "sub"], 0), (["--json", d / "none"], 2), (["--days", "0", d], 2)):
+                with self.subTest(unbuffered=unbuffered, args=args[:1], code=code):
+                    r, w = os.pipe(); os.close(r)
+                    p = subprocess.run([sys.executable, str(BIN / "revert-rate"), *map(str, args)], stdout=subprocess.PIPE, stderr=w, env={**os.environ, "PYTHONUNBUFFERED": unbuffered})
+                    os.close(w)
+                    self.assertEqual((p.returncode, len(json.loads(p.stdout or "[]"))), (code, args[0] == "--json"))
+
+    def test_json_accepts_a_name_that_cannot_be_written_as_text(self):
+        d = make_repo(["a"]); cfg = d / "repos.json"; cfg.write_text('{"\\ud800": "%s"}' % d)
+        r = revert_rate("--json", "--config", cfg)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertEqual([(x["name"], x["commits"]) for x in json.loads(r.stdout)], [("\ud800", 1)])
+
+    def test_a_commit_that_git_could_not_read_is_not_counted(self):
+        d = raw_commits(("old", "1500000000 +0000"), ("Revert a", "%d +0000" % (time.time() - 100)), ("b", "1580000000 +0000"))
+        git(d, "commit-graph", "write", "--reachable")  # with it, Git prints the date of the missing commit and stops before its subject
+        missing = git(d, "rev-parse", "main~1").stdout.strip(); (d / ".git/objects" / missing[:2] / missing[2:]).unlink()
+        r = revert_rate("--json", d)
+        self.assertEqual([x.get("commits") for x in json.loads(r.stdout)], [0], r.stderr); self.assertIn("cannot read all of its history", r.stderr)
+
     def test_days_below_one_is_a_usage_error(self):
         d = make_repo(["Revert x"])
         for days in ("0", "-1"):
@@ -161,11 +330,15 @@ class RevertRate(unittest.TestCase):
 
 
 class Hook(unittest.TestCase):
+    def test_an_empty_repo_is_not_the_current_folder(self):
+        r = subprocess.run(["bash", str(BIN / "install-gitleaks-hook"), ""], capture_output=True, text=True, cwd=self.repo)
+        self.assertEqual(r.returncode, 2, r.stdout); self.assertIn("REPO is empty", r.stderr); self.assertFalse((self.repo / ".git/hooks/pre-commit").exists())
+
     def setUp(self):
         self.repo = make_repo(["init"])
         self.stub_dir = Path(tempfile.mkdtemp())
         stub = self.stub_dir / "fake-gitleaks"
-        stub.write_text('#!/bin/sh\n[ "$1" = version ] && { echo "${FAKE_GITLEAKS_VERSION-8.30.1}"; exit 0; }\n[ "$1" = stdin ] && { ! grep -q FAKE_SECRET; exit; }\necho "$@" > "%s/args"\nexit "${FAKE_GITLEAKS_RC:-0}"\n' % self.stub_dir)
+        stub.write_text('#!/bin/sh\n[ "$1" = version ] && { echo "${FAKE_GITLEAKS_VERSION-8.30.1}"; exit 0; }\n[ "$1" = stdin ] && [ -n "$FAKE_NO_STDIN" ] && { echo "Error: unknown command" >&2; exit 1; }\n[ "$1" = stdin ] && { ! grep -q FAKE_SECRET; exit; }\necho "$@" > "%s/args"\nexit "${FAKE_GITLEAKS_RC:-0}"\n' % self.stub_dir)
         stub.chmod(0o755)
         self.stub = str(stub)
 
@@ -196,6 +369,16 @@ class Hook(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0, version); self.assertIn("8.20.0", r.stderr)
         self.assertEqual(self.commit("0", FAKE_GITLEAKS_VERSION="8.20.0").returncode, 0)
 
+    def test_gitleaks_without_the_git_command_is_not_reported_as_a_secret(self):
+        # before 8.19 there is no `git` command: it fails on every commit, with or without a secret
+        self.install()
+        for version in ("8.16.0", "v8.18.4", "8.9.0", "7.6.1"):
+            r = self.commit("1", FAKE_GITLEAKS_VERSION=version)
+            self.assertNotEqual(r.returncode, 0, version); self.assertIn("8.20.0", r.stderr); self.assertNotIn("possible secret", r.stderr)
+        for version in ("8.20.0", "v8.30.1", "8.100.0", "10.0.0"):
+            r = self.commit("0", FAKE_GITLEAKS_VERSION=version)
+            self.assertEqual(r.returncode, 0, version + r.stderr)
+
     def test_gitleaks_without_a_version_number_also_scans_stdin(self):
         # a go install build of 8.19.3 cannot be told apart: its `git --staged` exits 0 on a staged secret
         self.install()
@@ -206,6 +389,36 @@ class Hook(unittest.TestCase):
             r = self.commit("0", FAKE_GITLEAKS_VERSION=version)
             self.assertNotEqual(r.returncode, 0, repr(version)); self.assertIn("8.20.0", r.stderr)
             secret.unlink()
+
+    def test_an_old_gitleaks_without_a_version_number_is_not_reported_as_a_secret(self):
+        # Debian 13 ships 8.16.0 built without its version number: it has neither `stdin` nor `git`
+        self.install()
+        r = self.commit("1", FAKE_GITLEAKS_VERSION="version is set by build process", FAKE_NO_STDIN="1")
+        self.assertNotEqual(r.returncode, 0); self.assertIn("nothing was scanned", r.stderr); self.assertIn("8.20.0", r.stderr); self.assertNotIn("possible secret", r.stderr)
+        r = self.commit("0", FAKE_GITLEAKS_VERSION="version is set by build process")  # with `stdin` it still scans
+        self.assertEqual(r.returncode, 0, r.stderr)
+        (self.repo / "s.txt").write_text("FAKE_SECRET\n")
+        r = self.commit("0", FAKE_GITLEAKS_VERSION="version is set by build process")
+        self.assertNotEqual(r.returncode, 0); self.assertIn("possible secret", r.stderr)
+
+    def test_a_git_dir_in_the_environment_does_not_change_the_repository(self):
+        other = make_repo(["init"])
+        with unittest.mock.patch.dict(os.environ, GIT_DIR=str(other / ".git")):
+            self.assertEqual(self.install().returncode, 0)
+        self.assertFalse((other / ".git" / "hooks" / "pre-commit").exists()); self.assertTrue((self.repo / ".git" / "hooks" / "pre-commit").exists())
+
+    def test_cdpath_in_the_environment_does_not_change_the_folder(self):
+        top = Path(tempfile.mkdtemp()).resolve(); here, other = top / "here", top / "other"
+        for d in (here, other):
+            (d / "app").mkdir(parents=True); git(d / "app", "init", "-q", "-b", "main")
+        for cdpath in (".", str(other)):  # with it, cd prints the folder, and may enter another one
+            with self.subTest(cdpath):
+                r = subprocess.run(["bash", str(BIN / "install-gitleaks-hook"), "app"], capture_output=True, text=True, cwd=here, env={**os.environ, "CDPATH": cdpath})
+                hook = here / "app/.git/hooks/pre-commit"
+                self.assertEqual((r.returncode, r.stdout), (0, "installed: %s\n" % hook), r.stderr)
+                self.assertTrue(hook.exists()); self.assertFalse((other / "app/.git/hooks/pre-commit").exists())
+                self.assertEqual([p.name for p in here.iterdir()], ["app"])
+                hook.unlink()
 
     def test_missing_gitleaks_warns_unless_required(self):
         self.install()
@@ -296,6 +509,21 @@ class Hook(unittest.TestCase):
                 self.assertNotEqual(r.returncode, 0, r.stdout)
                 self.assertEqual(hook.read_text(), "#!/bin/sh\nexit 1\n"); self.assertTrue(os.access(hook, os.X_OK))
                 self.assertEqual(sorted(p.name for p in hooks.iterdir()), before)
+
+    def test_signal_during_the_last_rename_keeps_the_previous_hook(self):
+        hook = self.repo / ".git" / "hooks" / "pre-commit"; chained = hook.parent / "pre-commit.chained"
+        hook.write_text("#!/bin/sh\nexit 1\n"); hook.chmod(0o755)
+        for sig in ("TERM", "HUP"):
+            with self.subTest(sig), tempfile.TemporaryDirectory() as fake:
+                mv = Path(fake) / "mv"
+                mv.write_text('#!/bin/sh\n"%s" "$@"\nkill -%s $PPID\n' % (shutil.which("mv"), sig)); mv.chmod(0o755)
+                with unittest.mock.patch.dict(os.environ, PATH=fake + os.pathsep + os.environ["PATH"]):
+                    r = self.install()
+                self.assertNotEqual(r.returncode, 0); self.assertIn("the hook is installed", r.stderr)
+                self.assertIn("managed by git-quality-metrics", hook.read_text())
+                self.assertEqual(chained.read_text(), "#!/bin/sh\nexit 1\n")
+                self.assertEqual(self.install("--uninstall").returncode, 0)
+                self.assertEqual(hook.read_text(), "#!/bin/sh\nexit 1\n")
 
     def test_dangling_link_is_not_written_through(self):
         outside = Path(tempfile.mkdtemp()) / "missing"

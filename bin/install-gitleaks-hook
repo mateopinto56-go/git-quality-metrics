@@ -5,9 +5,10 @@
 #  - Honors core.hooksPath. If gitleaks is missing the hook warns and lets the commit pass,
 #    unless GITLEAKS_HOOK_REQUIRED=1. GITLEAKS_BIN overrides the executable.
 #  - Refuses on Husky 9 (core.hooksPath ending in /_) and prints the line to add to its pre-commit.
-#  - Refuses if core.hooksPath is a folder outside REPO or one set for all repositories: the hook would run in
+#  - Refuses if core.hooksPath is a folder outside REPO or an absolute path set for all repositories: the hook would run in
 #    every repository that uses it. --shared installs there anyway.
 set -euo pipefail
+unset CDPATH  # with it, cd prints the folder, and may enter another one
 MARK="# managed by git-quality-metrics: gitleaks-pre-commit"
 UNINSTALL=0; SHARED=0
 while [ $# -gt 0 ]; do
@@ -21,6 +22,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ $# -le 1 ] || { echo "too many arguments: options go before REPO (see --help)" >&2; exit 2; }
+[ $# = 0 ] || [ -n "$1" ] || { echo "REPO is empty: give a folder, or leave it out to use the current one" >&2; exit 2; }
+[ $# = 0 ] || unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR  # Git sets them for its hooks, and they win over REPO
 REPO="${1:-.}"
 git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1 || { echo "not a git repository: $REPO" >&2; exit 2; }
 HOOKS=$(cd "$REPO" && cd "$(git rev-parse --show-toplevel)" && git rev-parse --path-format=absolute --git-path hooks)
@@ -68,7 +71,8 @@ mkdir -p "$HOOKS"
 # Everything is prepared aside and one rename puts it in place: if a step fails, the previous hook is still there.
 NEW=$(mktemp "$HOOKS/.pre-commit.XXXXXX"); COPIED=0
 undo() {
-  rm -f -- "$NEW"
+  # Stopped during the last rename: if the temporary file is gone, the new hook is in place and needs the chained one.
+  if ! rm -- "$NEW" 2>/dev/null && [ ! -e "$NEW" ]; then echo "interrupted, but the hook is installed: $HOOK" >&2; return; fi
   if [ "$COPIED" = 1 ]; then rm -f -- "$CHAINED"; fi
   echo "install failed: the previous hooks were not changed" >&2
 }
@@ -88,14 +92,18 @@ if ! command -v "$GL" >/dev/null 2>&1; then
   [ "${GITLEAKS_HOOK_REQUIRED:-0}" = 1 ] && exit 1
   exit 0
 fi
-# 8.19.x accepts --staged but ignores it and scans the history: a staged secret would pass
-case "$("$GL" version 2>/dev/null)" in 8.19.*|v8.19.*)
-  echo "gitleaks 8.19.x does not scan staged changes: commit blocked. Update to 8.20.0 or newer." >&2
+# 8.19.x accepts --staged but ignores it and scans the history: a staged secret would pass. Earlier versions have no `git` command
+case "$("$GL" version 2>/dev/null)" in [0-7].*|8.[0-9].*|8.1[0-9].*|v[0-7].*|v8.[0-9].*|v8.1[0-9].*)
+  echo "this gitleaks is older than 8.20.0 and does not support 'gitleaks git --staged', which this hook needs: nothing was scanned, commit blocked. Update to 8.20.0 or newer." >&2
   exit 1 ;;
   [0-9]*|v[0-9]*) ;;
   *) # no version number (go install builds): it could be 8.19.x, so scan the staged lines through stdin too
+    "$GL" stdin --help </dev/null >/dev/null 2>&1 || {
+      echo "this gitleaks has no 'stdin' command (older than 8.19): nothing was scanned, commit blocked. Update to 8.20.0 or newer." >&2
+      exit 1
+    }
     git diff --cached --no-color --no-ext-diff --no-textconv | grep -a '^+' | "$GL" stdin --no-banner --redact -v >&2 || {
-      echo "gitleaks: a possible secret is staged, or this build cannot scan stdin. Use a release build, 8.20.0 or newer." >&2
+      echo "gitleaks: a possible secret is staged, or stdin could not be scanned. Use a release build, 8.20.0 or newer." >&2
       exit 1
     } ;;
 esac
