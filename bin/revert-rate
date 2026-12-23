@@ -18,6 +18,8 @@ DEFAULT_PATTERN = r"\b(revert(s|ed|ing)?|roll(s|ed|ing)? ?back|back(s|ed|ing)? o
 
 
 def commit_subjects(path, days):
+    if not path or "\0" in path:  # git -C "" is the current folder, not the one that is missing
+        return None
     # not with --since: Git stops at the first old commit, so it can miss newer ones behind it, and it misreads a date before 1970
     first = int(time.time()) - days * 86400
     r = subprocess.run(["git", "-C", path, "log", "--exclude=refs/stash", "--exclude=refs/notes/*", "--all", "--no-show-signature", "--encoding=UTF-8", "--pretty=%ct %s"],
@@ -93,6 +95,9 @@ def main(argv=None):
     if a.config:
         repos.update(load_config(ap, a.config))
     for p in a.repos:
+        if not p:
+            repos['""'] = p
+            continue
         full = os.path.abspath(p)
         name = os.path.basename(full)
         if name in repos:  # same directory name: add the parent, then fall back to the path as given

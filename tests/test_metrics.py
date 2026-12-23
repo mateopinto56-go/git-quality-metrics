@@ -232,6 +232,13 @@ class RevertRate(unittest.TestCase):
             r = revert_rate("--max-rate", "50", d)
         self.assertEqual(r.returncode, 2, r.stderr); self.assertIn("cannot run git", r.stderr); self.assertNotIn("Traceback", r.stderr)
 
+    def test_an_empty_path_is_not_the_current_folder(self):
+        d = make_repo(["a"]); config = d / "repos.json"; config.write_text(json.dumps({"app": "", "null": "a\0b", "good": str(d)}))
+        for args, names in ((("", str(d)), ['""', d.name]), (("--config", str(config)), ["app", "null", "good"])):
+            r = subprocess.run([sys.executable, str(BIN / "revert-rate"), "--json", *args], capture_output=True, text=True, cwd=d)
+            self.assertEqual(r.returncode, 2, r.stderr); rows = json.loads(r.stdout)
+            self.assertEqual([x["name"] for x in rows], names); self.assertEqual([x.get("commits") for x in rows], [None] * (len(rows) - 1) + [1])
+
     def test_days_below_one_is_a_usage_error(self):
         d = make_repo(["Revert x"])
         for days in ("0", "-1"):
