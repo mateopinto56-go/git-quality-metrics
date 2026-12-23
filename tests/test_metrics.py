@@ -53,7 +53,7 @@ class RevertRate(unittest.TestCase):
         gpg = d / ".git" / "fake-gpg"  # no real keys: fakes both signing and verifying
         gpg.write_text("#!/bin/sh\ncase \"$*\" in\n*--verify*) echo 'gpg: Signature made today' >&2; echo 'gpg: Good signature' >&2\n"
                        "  echo '[GNUPG:] GOODSIG 0 T' ;;\n*) cat >/dev/null; printf -- '-----BEGIN PGP SIGNATURE-----\\nx\\n-----END PGP SIGNATURE-----\\n'\n"
-                       "  echo '[GNUPG:] SIG_CREATED ' >&2 ;;\nesac\n")
+                       "  echo >&2; echo '[GNUPG:] SIG_CREATED ' >&2 ;;\nesac\n")  # Git 2.32 wants a line before it
         gpg.chmod(0o755)
         for k, v in (("gpg.format", "openpgp"), ("gpg.program", str(gpg)), ("user.signingkey", "fake"), ("log.showSignature", "true")):
             git(d, "config", k, v)
