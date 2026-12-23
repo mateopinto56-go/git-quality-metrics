@@ -20,6 +20,18 @@ def make_repo(subjects):
     return d
 
 
+def raw_commits(*commits):
+    """A repository with one line of commits (subject, date as it is stored, optional parent), written as objects: git commit fixes the dates."""
+    d = make_repo([]); last = None
+    def write(kind, text): return subprocess.run(["git", "-C", str(d), "hash-object", "-t", kind, "-w", "--stdin", "--literally"], input=text, capture_output=True, text=True, check=True).stdout.strip()
+    tree = write("tree", "")
+    for subject, date, *parent in commits:
+        last = parent[0] if parent else last
+        last = write("commit", "tree %s\n%sauthor T <t@example.com> %s\ncommitter T <t@example.com> %s\n\n%s\n" % (tree, "parent %s\n" % last if last else "", date, date, subject))
+    git(d, "update-ref", "refs/heads/main", last)
+    return d
+
+
 def revert_rate(*args):
     return subprocess.run([sys.executable, str(BIN / "revert-rate"), *map(str, args)], capture_output=True, text=True)
 
@@ -171,7 +183,7 @@ class RevertRate(unittest.TestCase):
         # fake `git` that prints a date and a Latin-1 subject, so no real repository is needed
         stub_dir = Path(tempfile.mkdtemp())
         stub = stub_dir / "git"
-        stub.write_text('#!/bin/sh\nnow=$(date +%s); printf "$now caf\\351 revert\\n$now ok\\n"\n'); stub.chmod(0o755)
+        stub.write_text('#!/bin/sh\nnow=$(date +%s); printf "$now commit 1\\n caf\\351 revert\\n$now commit 2\\n ok\\n"\n'); stub.chmod(0o755)
         r = subprocess.run([sys.executable, str(BIN / "revert-rate"), "--json", "x"], capture_output=True, text=True,
                            env={**os.environ, "PATH": str(stub_dir) + os.pathsep + os.environ["PATH"]})
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -257,6 +269,20 @@ class RevertRate(unittest.TestCase):
         r = revert_rate("--json", d)
         self.assertEqual(json.loads(r.stdout)[0].get("commits"), 2, r.stderr); self.assertEqual(r.returncode, 0); self.assertIn("cannot read all of its history", r.stderr)
         self.assertEqual(revert_rate("--days", "36500", d).returncode, 2)  # the whole history cannot be counted
+
+    def test_a_date_without_a_time_zone_is_read(self):
+        now = int(time.time())  # old imports left commits like this; %ct is empty for them, but --since knows their date
+        d = raw_commits(("Revert old", 1500000000), ("a", "%d +0000" % (now - 200)), ("Revert a", now - 100))
+        r = revert_rate("--json", "--max-rate", "10", d)
+        self.assertEqual([(x["commits"], x["reverts"]) for x in json.loads(r.stdout)], [(2, 1)]); self.assertEqual(r.returncode, 1, r.stderr)
+
+    def test_a_missing_old_commit_does_not_discard_what_git_could_read(self):
+        now = int(time.time())
+        d = raw_commits(("old", "1500000000 +0000", "1" * 40), ("Revert a", "%d +0000" % (now - 100)), ("b", "1580000000 +0000"))  # b hides the revert from --since
+        r = revert_rate("--json", "--max-rate", "10", d)
+        self.assertEqual([(x.get("commits"), x.get("reverts")) for x in json.loads(r.stdout)], [(1, 1)]); self.assertEqual(r.returncode, 1, r.stderr); self.assertIn("cannot read all of its history", r.stderr)
+        d = raw_commits(("Revert a", "%d +0000" % (now - 100), "1" * 40), ("b", "%d +0000" % (now - 50)))  # the gap is inside the window
+        self.assertEqual(revert_rate("--json", d).returncode, 2)
 
     def test_days_below_one_is_a_usage_error(self):
         d = make_repo(["Revert x"])

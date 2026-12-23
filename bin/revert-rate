@@ -20,23 +20,22 @@ DEFAULT_PATTERN = r"\b(revert(s|ed|ing)?|roll(s|ed|ing)? ?back|back(s|ed|ing)? o
 def commit_subjects(name, path, days):
     if not path or "\0" in path:  # git -C "" is the current folder, not the one that is missing
         return None
-    # not with --since: Git stops at the first old commit, so it can miss newer ones behind it, and it misreads a date before 1970
+    # not with --since: Git stops at the first old commit, so it can miss newer ones behind it, and it misreads a date before 1970.
+    # not with %ct: it is empty for a date without a time zone, which --timestamp and --since can read
     first = int(time.time()) - days * 86400
     def log(*since):
-        return subprocess.run(["git", "-C", path, "log", "--exclude=refs/stash", "--exclude=refs/notes/*", "--all", *since, "--no-show-signature", "--encoding=UTF-8", "--pretty=%ct %s"],
+        return subprocess.run(["git", "-C", path, "rev-list", "--exclude=refs/stash", "--exclude=refs/notes/*", "--all", *since, "--timestamp", "--encoding=UTF-8", "--pretty=tformat: %s"],
                               capture_output=True)
     r = log()
-    if r.returncode != 0 and first > 86400:  # an old commit can be missing: Git may still read the window
-        recent = log("--since=%d days ago" % days)
-        if recent.returncode == 0:
-            r = recent
-            print("revert-rate: warning: %s: Git cannot read all of its history, so commits behind one with an old date may not be counted" % name, file=sys.stderr)
-    if r.returncode != 0:
+    if r.returncode != 0 and first > 86400 and log("--since=%d days ago" % days).returncode == 0:
+        # an old commit is missing, not one of the window: what Git listed before it stopped has all that --since finds, and more
+        print("revert-rate: warning: %s: Git cannot read all of its history, so commits behind one with an old date may not be counted" % name, file=sys.stderr)
+    elif r.returncode != 0:
         print("revert-rate: warning: %s: %s" % (name, r.stderr.decode("utf-8", "replace").strip().split("\n")[0]), file=sys.stderr)
         return None
     # only "\n" ends a commit: splitlines() and text mode would also split on \r, form feeds, U+2028, etc.
-    commits = (line.partition(" ") for line in r.stdout.decode("utf-8", "replace").split("\n")[:-1])
-    return [subject for date, _, subject in commits if int(date or 0) >= first]
+    lines = r.stdout.decode("utf-8", "replace").split("\n")  # two for each commit: "<date> commit <hash>" and " <subject>"
+    return [subject[1:] for head, subject in zip(lines[::2], lines[1::2]) if int(head.split()[0]) >= first]
 
 
 def measure(repos, days, rx):
