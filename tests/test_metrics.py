@@ -168,10 +168,10 @@ class RevertRate(unittest.TestCase):
         self.assertAlmostEqual(rows[0]["rate"], 50.0)
 
     def test_non_utf8_subject_does_not_crash(self):
-        # fake `git` that prints a Latin-1 subject, so no real repository is needed
+        # fake `git` that prints a date and a Latin-1 subject, so no real repository is needed
         stub_dir = Path(tempfile.mkdtemp())
         stub = stub_dir / "git"
-        stub.write_text('#!/bin/sh\nprintf "caf\\351 revert\\nok\\n"\n'); stub.chmod(0o755)
+        stub.write_text('#!/bin/sh\nnow=$(date +%s); printf "$now caf\\351 revert\\n$now ok\\n"\n'); stub.chmod(0o755)
         r = subprocess.run([sys.executable, str(BIN / "revert-rate"), "--json", "x"], capture_output=True, text=True,
                            env={**os.environ, "PATH": str(stub_dir) + os.pathsep + os.environ["PATH"]})
         self.assertEqual(r.returncode, 0, r.stderr)
