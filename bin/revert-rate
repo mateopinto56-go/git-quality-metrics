@@ -28,7 +28,7 @@ def commit_subjects(name, path, days):
                               capture_output=True)
     r = log()
     if r.returncode != 0 and first > 86400 and log("--since=%d days ago" % days).returncode == 0:
-        # an old commit is missing, not one of the window: what Git listed before it stopped has all that --since finds, and more
+        # a commit is missing, not one that --since reaches: what Git listed before it stopped has all that --since finds, and more
         print("revert-rate: warning: %s: Git cannot read all of its history, so commits behind one with an old date may not be counted" % name, file=sys.stderr)
     elif r.returncode != 0:
         why = r.stderr.decode("utf-8", "replace").strip().split("\n")
@@ -36,7 +36,7 @@ def commit_subjects(name, path, days):
         return None
     # only "\n" ends a commit: splitlines() and text mode would also split on \r, form feeds, U+2028, etc.
     lines = r.stdout.decode("utf-8", "replace").split("\n")  # two for each commit: "<date> commit <hash>" and " <subject>"
-    return [subject[1:] for head, subject in zip(lines[::2], lines[1::2]) if int(head.split()[0]) >= first]
+    return [subject[1:] for head, subject in zip(lines[::2], lines[1::2]) if subject and int(head.split()[0]) >= first]
 
 
 def measure(repos, days, rx):

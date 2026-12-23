@@ -296,6 +296,13 @@ class RevertRate(unittest.TestCase):
         r = subprocess.run(["sh", "-c", 'exec "$@" 2>&-', "sh", sys.executable, str(BIN / "revert-rate"), "--json", str(d / "sub")], capture_output=True, text=True)
         self.assertEqual((r.returncode, json.loads(r.stdout)[0]["commits"]), (0, 1))
 
+    def test_a_commit_that_git_could_not_read_is_not_counted(self):
+        d = raw_commits(("old", "1500000000 +0000"), ("Revert a", "%d +0000" % (time.time() - 100)), ("b", "1580000000 +0000"))
+        git(d, "commit-graph", "write", "--reachable")  # with it, Git prints the date of the missing commit and stops before its subject
+        missing = git(d, "rev-parse", "main~1").stdout.strip(); (d / ".git/objects" / missing[:2] / missing[2:]).unlink()
+        r = revert_rate("--json", d)
+        self.assertEqual([x.get("commits") for x in json.loads(r.stdout)], [0], r.stderr); self.assertIn("cannot read all of its history", r.stderr)
+
     def test_days_below_one_is_a_usage_error(self):
         d = make_repo(["Revert x"])
         for days in ("0", "-1"):
