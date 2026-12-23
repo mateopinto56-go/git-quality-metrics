@@ -25,6 +25,7 @@ def commit_subjects(path, days):
     r = subprocess.run(["git", "-C", path, "log", "--exclude=refs/stash", "--exclude=refs/notes/*", "--all", "--no-show-signature", "--encoding=UTF-8", "--pretty=%ct %s"],
                        capture_output=True)
     if r.returncode != 0:
+        print("revert-rate: warning: git: %s" % (r.stderr.decode("utf-8", "replace").strip().split("\n")[0]), file=sys.stderr)
         return None
     # only "\n" ends a commit: splitlines() and text mode would also split on \r, form feeds, U+2028, etc.
     commits = (line.partition(" ") for line in r.stdout.decode("utf-8", "replace").split("\n")[:-1])

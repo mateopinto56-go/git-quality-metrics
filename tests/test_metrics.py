@@ -239,6 +239,12 @@ class RevertRate(unittest.TestCase):
             self.assertEqual(r.returncode, 2, r.stderr); rows = json.loads(r.stdout)
             self.assertEqual([x["name"] for x in rows], names); self.assertEqual([x.get("commits") for x in rows], [None] * (len(rows) - 1) + [1])
 
+    def test_says_why_git_could_not_read_a_repository(self):
+        d = make_repo(["a"])
+        with unittest.mock.patch.dict(os.environ, GIT_TEST_ASSUME_DIFFERENT_OWNER="1"):  # as in a container or with sudo
+            r = revert_rate(d)
+        self.assertEqual(r.returncode, 2); self.assertIn("dubious ownership", r.stderr)
+
     def test_days_below_one_is_a_usage_error(self):
         d = make_repo(["Revert x"])
         for days in ("0", "-1"):
