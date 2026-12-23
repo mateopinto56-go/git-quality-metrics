@@ -295,6 +295,13 @@ class RevertRate(unittest.TestCase):
         d = make_repo(["a"]); (d / "sub").mkdir()
         r = subprocess.run(["sh", "-c", 'exec "$@" 2>&-', "sh", sys.executable, str(BIN / "revert-rate"), "--json", str(d / "sub")], capture_output=True, text=True)
         self.assertEqual((r.returncode, json.loads(r.stdout)[0]["commits"]), (0, 1))
+        r = subprocess.run(["sh", "-c", 'exec "$@" 2>&-', "sh", sys.executable, str(BIN / "revert-rate"), "--json", os.fsdecode(b"caf\xe9")], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2, r.stdout); self.assertIn("error", json.loads(r.stdout)[0])
+
+    def test_json_accepts_a_name_that_cannot_be_written_as_text(self):
+        d = make_repo(["a"]); cfg = d / "repos.json"; cfg.write_text('{"\\ud800": "%s"}' % d)
+        r = revert_rate("--json", "--config", cfg)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertEqual([(x["name"], x["commits"]) for x in json.loads(r.stdout)], [("\ud800", 1)])
 
     def test_a_commit_that_git_could_not_read_is_not_counted(self):
         d = raw_commits(("old", "1500000000 +0000"), ("Revert a", "%d +0000" % (time.time() - 100)), ("b", "1580000000 +0000"))
