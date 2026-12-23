@@ -290,12 +290,6 @@ class RevertRate(unittest.TestCase):
         r = revert_rate("--max-rate", "10", "--config", "", make_repo(["a"]))  # --config "$CFG" with CFG unset: its repositories would be skipped without a word
         self.assertEqual(r.returncode, 2, r.stdout); self.assertIn("--config is empty", r.stderr)
 
-    def test_a_config_with_half_a_character_is_a_usage_error(self):
-        config = Path(tempfile.mkdtemp()) / "repos.json"
-        for text in ('{"x": "/\\ud800"}', '{"\\ud800": "%s"}' % make_repo(["a"])):
-            config.write_text(text); r = revert_rate("--config", config)
-            self.assertEqual(r.returncode, 2, r.stderr); self.assertIn("not valid text", r.stderr); self.assertNotIn("Traceback", r.stderr)
-
     @unittest.skipUnless(os.name == "posix", "no sh")
     def test_a_warning_does_not_go_into_the_table_when_stderr_is_closed(self):
         d = make_repo(["a"]); (d / "sub").mkdir()

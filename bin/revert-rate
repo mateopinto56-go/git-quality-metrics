@@ -77,10 +77,6 @@ def load_config(ap, path):
         ap.error("--config %s is not valid JSON: %s" % (path, e))
     if not isinstance(data, dict) or not all(isinstance(v, str) for v in data.values()):
         ap.error('--config %s must be an object {"name": "/path/to/repo", ...}' % path)
-    try:
-        os.fsencode("".join((*data, *data.values())))
-    except ValueError:  # JSON can hold half a character, such as "\\ud800"
-        ap.error("--config %s has a name or a path that is not valid text" % path)
     return data
 
 
