@@ -286,6 +286,16 @@ class RevertRate(unittest.TestCase):
         d = raw_commits(("Revert a", "%d +0000" % (now - 100), "1" * 40), ("b", "%d +0000" % (now - 50)))  # the gap is inside the window
         self.assertEqual(revert_rate("--json", d).returncode, 2)
 
+    def test_an_empty_config_is_a_usage_error(self):
+        r = revert_rate("--max-rate", "10", "--config", "", make_repo(["a"]))  # --config "$CFG" with CFG unset: its repositories would be skipped without a word
+        self.assertEqual(r.returncode, 2, r.stdout); self.assertIn("--config is empty", r.stderr)
+
+    def test_a_config_with_half_a_character_is_a_usage_error(self):
+        config = Path(tempfile.mkdtemp()) / "repos.json"
+        for text in ('{"x": "/\\ud800"}', '{"\\ud800": "%s"}' % make_repo(["a"])):
+            config.write_text(text); r = revert_rate("--config", config)
+            self.assertEqual(r.returncode, 2, r.stderr); self.assertIn("not valid text", r.stderr); self.assertNotIn("Traceback", r.stderr)
+
     def test_days_below_one_is_a_usage_error(self):
         d = make_repo(["Revert x"])
         for days in ("0", "-1"):
