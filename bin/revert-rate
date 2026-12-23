@@ -17,6 +17,21 @@ import argparse, json, os, re, subprocess, sys, time
 DEFAULT_PATTERN = r"\b(revert(s|ed|ing)?|roll(s|ed|ing)? ?back|back(s|ed|ing)? out|undo(es|ne)?|revertir|revierte|deshace|vuelta atr[aá]s)\b"
 
 
+def tell(text):
+    """Write to stderr. If nobody reads it or the disk is full, the text is lost: it must not change the table or the exit code."""
+    try:
+        print(text, file=sys.stderr, flush=True)
+    except OSError:
+        sys.stderr = open(os.devnull, "w", errors="backslashreplace")  # or Python would try again at the end, and exit with 120
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        self.color = False  # Python 3.14 decides it by looking at stdout
+        tell("%s%s: error: %s" % (self.format_usage(), self.prog, message))
+        sys.exit(2)
+
+
 def commit_subjects(name, path, days):
     if not path or "\0" in path:  # git -C "" is the current folder, not the one that is missing
         return None
@@ -29,10 +44,10 @@ def commit_subjects(name, path, days):
     r = log()
     if r.returncode != 0 and first > 86400 and log("--since=%d days ago" % days).returncode == 0:
         # a commit is missing, not one that --since reaches: what Git listed before it stopped has all that --since finds, and more
-        print("revert-rate: warning: %s: Git cannot read all of its history, so commits behind one with an old date may not be counted" % name, file=sys.stderr)
+        tell("revert-rate: warning: %s: Git cannot read all of its history, so commits behind one with an old date may not be counted" % name)
     elif r.returncode != 0:
         why = r.stderr.decode("utf-8", "replace").strip().split("\n")
-        print("revert-rate: warning: %s: %s" % (name, next((x for x in why if x.startswith("fatal:")), why[0])), file=sys.stderr)
+        tell("revert-rate: warning: %s: %s" % (name, next((x for x in why if x.startswith("fatal:")), why[0])))
         return None
     # only "\n" ends a commit: splitlines() and text mode would also split on \r, form feeds, U+2028, etc.
     lines = r.stdout.decode("utf-8", "replace").split("\n")  # two for each commit: "<date> commit <hash>" and " <subject>"
@@ -48,9 +63,9 @@ def measure(repos, days, rx):
             continue
         # empty at the root of a repository
         if subprocess.run(["git", "-C", path, "rev-parse", "--show-prefix"], capture_output=True).stdout.strip():
-            print("revert-rate: warning: %s is a folder inside a repository; its row counts the whole repository" % name, file=sys.stderr)
+            tell("revert-rate: warning: %s is a folder inside a repository; its row counts the whole repository" % name)
         if subprocess.run(["git", "-C", path, "rev-parse", "--is-shallow-repository"], capture_output=True).stdout.strip() == b"true":
-            print("revert-rate: warning: %s is a shallow clone; only the commits that were fetched are counted" % name, file=sys.stderr)
+            tell("revert-rate: warning: %s is a shallow clone; only the commits that were fetched are counted" % name)
         n = len(subjects)
         rev = sum(1 for s in subjects if rx.search(s))
         rows.append({"name": name, "commits": n, "reverts": rev, "rate": (100.0 * rev / n) if n else None})
@@ -85,7 +100,7 @@ def main(argv=None):
         sys.stderr = open(os.devnull, "w", errors="backslashreplace")
     for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE"):
         os.environ.pop(k, None)  # Git sets them for its hooks, and they win over the paths given here
-    ap = argparse.ArgumentParser(prog="revert-rate", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = Parser(prog="revert-rate", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("repos", nargs="*")
     ap.add_argument("--days", type=int, default=7)
     ap.add_argument("--config")
@@ -131,7 +146,7 @@ def main(argv=None):
     if a.max_rate is not None:
         for r in rows:
             if r.get("commits") == 0:
-                print("revert-rate: warning: %s has no commits in the last %d days, so --max-rate had nothing to check" % (r["name"], a.days), file=sys.stderr)
+                tell("revert-rate: warning: %s has no commits in the last %d days, so --max-rate had nothing to check" % (r["name"], a.days))
     if a.max_rate is not None and any(r.get("rate") is not None and r["rate"] > a.max_rate for r in rows):
         return 1
     return 0

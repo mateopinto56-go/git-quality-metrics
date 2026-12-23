@@ -298,6 +298,17 @@ class RevertRate(unittest.TestCase):
         r = subprocess.run(["sh", "-c", 'exec "$@" 2>&-', "sh", sys.executable, str(BIN / "revert-rate"), "--json", os.fsdecode(b"caf\xe9")], capture_output=True, text=True)
         self.assertEqual(r.returncode, 2, r.stdout); self.assertIn("error", json.loads(r.stdout)[0])
 
+    @unittest.skipUnless(os.name == "posix", "no pipes")
+    def test_a_message_that_nobody_reads_does_not_change_the_result(self):
+        d = make_repo(["a"]); (d / "sub").mkdir()
+        for unbuffered in ("", "1"):  # without a buffer the write fails at once; with one, it can fail when Python ends
+            for args, code in ((["--json", d / "sub"], 0), (["--json", d / "none"], 2), (["--days", "0", d], 2)):
+                with self.subTest(unbuffered=unbuffered, args=args[:1], code=code):
+                    r, w = os.pipe(); os.close(r)
+                    p = subprocess.run([sys.executable, str(BIN / "revert-rate"), *map(str, args)], stdout=subprocess.PIPE, stderr=w, env={**os.environ, "PYTHONUNBUFFERED": unbuffered})
+                    os.close(w)
+                    self.assertEqual((p.returncode, len(json.loads(p.stdout or "[]"))), (code, args[0] == "--json"))
+
     def test_json_accepts_a_name_that_cannot_be_written_as_text(self):
         d = make_repo(["a"]); cfg = d / "repos.json"; cfg.write_text('{"\\ud800": "%s"}' % d)
         r = revert_rate("--json", "--config", cfg)
