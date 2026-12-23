@@ -31,7 +31,8 @@ def commit_subjects(name, path, days):
         # an old commit is missing, not one of the window: what Git listed before it stopped has all that --since finds, and more
         print("revert-rate: warning: %s: Git cannot read all of its history, so commits behind one with an old date may not be counted" % name, file=sys.stderr)
     elif r.returncode != 0:
-        print("revert-rate: warning: %s: %s" % (name, r.stderr.decode("utf-8", "replace").strip().split("\n")[0]), file=sys.stderr)
+        why = r.stderr.decode("utf-8", "replace").strip().split("\n")
+        print("revert-rate: warning: %s: %s" % (name, next((x for x in why if x.startswith("fatal:")), why[0])), file=sys.stderr)
         return None
     # only "\n" ends a commit: splitlines() and text mode would also split on \r, form feeds, U+2028, etc.
     lines = r.stdout.decode("utf-8", "replace").split("\n")  # two for each commit: "<date> commit <hash>" and " <subject>"

@@ -256,6 +256,8 @@ class RevertRate(unittest.TestCase):
         git(d, "config", "core.repositoryFormatVersion", "99")  # every version of Git refuses it; the check of the owner needs a newer one than the tests ask for
         r = revert_rate(d)
         self.assertEqual(r.returncode, 2); self.assertRegex(r.stderr, "warning: %s: .*99" % d.name)
+        r = revert_rate(raw_commits(("a", "%d +0000" % time.time(), "1" * 40)))  # Git writes an "error:" line first
+        self.assertEqual(r.returncode, 2); self.assertRegex(r.stderr, "warning: .*: fatal: ")
 
     def test_a_missing_old_commit_does_not_stop_the_count(self):
         d = make_repo([]); tree = subprocess.run(["git", "-C", str(d), "mktree"], input="", capture_output=True, text=True, check=True).stdout.strip()
