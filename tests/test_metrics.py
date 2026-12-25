@@ -119,8 +119,8 @@ class RevertRate(unittest.TestCase):
 
     def test_table_output_and_empty_repo(self):
         d = make_repo(["a"])
-        out = revert_rate(d).stdout
-        self.assertIn("| Repository |", out); self.assertIn("0.0 %", out)
+        out = revert_rate(d, make_repo([])).stdout
+        self.assertIn("| Repository |", out); self.assertIn("0.0 %", out); self.assertIn(" | 0 | 0 | - |", out)
 
     def test_not_a_repo_and_config_file(self):
         d = make_repo(["Revert x"])
@@ -465,7 +465,7 @@ class Hook(unittest.TestCase):
         run = lambda *a: subprocess.run(["bash", str(BIN / "install-gitleaks-hook"), *map(str, a)], capture_output=True, text=True)
         for flag in ("--help", "-h"):
             r = run(flag)
-            self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("install-gitleaks-hook", r.stdout)
+            self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("install-gitleaks-hook", r.stdout); self.assertIn("--shared installs there anyway", r.stdout)
         self.assertEqual(run("--bogus", self.repo).returncode, 2)
         r = run(tempfile.mkdtemp())
         self.assertEqual(r.returncode, 2)
