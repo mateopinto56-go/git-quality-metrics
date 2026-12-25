@@ -444,6 +444,23 @@ class Hook(unittest.TestCase):
         self.assertNotIn("managed by git-quality-metrics", hook.read_text())
         self.assertFalse((self.repo / ".git" / "hooks" / "pre-commit.chained").exists())
 
+    def test_uninstall_leaves_the_hook_of_another_tool(self):
+        hook = self.repo / ".git" / "hooks" / "pre-commit"; hook.write_text("#!/bin/sh\nexit 1\n")
+        r = self.install("--uninstall")
+        self.assertEqual((r.returncode, r.stdout), (0, "not installed\n")); self.assertEqual(hook.read_text(), "#!/bin/sh\nexit 1\n")
+
+    def test_an_existing_chained_hook_is_not_overwritten(self):
+        hook = self.repo / ".git" / "hooks" / "pre-commit"; chained = hook.parent / "pre-commit.chained"
+        hook.write_text("new\n"); chained.write_text("old\n")
+        r = self.install()
+        self.assertEqual((hook.read_text(), chained.read_text()), ("new\n", "old\n"))
+        self.assertEqual(r.returncode, 1); self.assertIn("already exists", r.stderr)
+
+    def test_a_folder_in_the_place_of_the_hook_is_refused(self):
+        hook = self.repo / ".git" / "hooks" / "pre-commit"; hook.mkdir()
+        r = self.install()
+        self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("is a folder", r.stderr); self.assertEqual(list(hook.iterdir()), [])
+
     def test_help_unknown_option_and_plain_directory(self):
         run = lambda *a: subprocess.run(["bash", str(BIN / "install-gitleaks-hook"), *map(str, a)], capture_output=True, text=True)
         for flag in ("--help", "-h"):
@@ -496,6 +513,14 @@ class Hook(unittest.TestCase):
             # a relative path gives each repository its own folder
             git(self.repo, "config", "--file", str(config), "core.hooksPath", ".githooks")
             r = self.install(); self.assertEqual(r.returncode, 0, r.stderr); self.assertTrue((self.repo / ".githooks" / "pre-commit").exists())
+
+    def test_system_settings_and_windows_paths_are_shared_too(self):
+        config = self.stub_dir / "shared.gitconfig"
+        for scope in ({"GIT_CONFIG_GLOBAL": str(config)}, {"GIT_CONFIG_SYSTEM": str(config), "GIT_CONFIG_NOSYSTEM": "0"}):
+            for path in (str(self.repo / "my-hooks"), "C:/hooks"):
+                with self.subTest(path, scope=list(scope)[0]), unittest.mock.patch.dict(os.environ, scope):
+                    git(self.repo, "config", "--file", str(config), "core.hooksPath", path)
+                    r = self.install(); self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("--shared", r.stderr)
 
     def test_failed_install_keeps_the_previous_hook(self):
         hooks = self.repo / ".git" / "hooks"; hook = hooks / "pre-commit"
@@ -562,6 +587,8 @@ class Hook(unittest.TestCase):
         self.assertEqual(r.returncode, 1); self.assertIn("Husky", r.stderr); self.assertIn("gitleaks git --staged", r.stderr); self.assertIn("8.20.0", r.stderr)
         self.assertEqual(shim.read_text(), before)
         self.assertFalse((generated / "pre-commit.chained").exists())
+        shim.write_text("# managed by git-quality-metrics: gitleaks-pre-commit\n")  # left by a version that did not refuse
+        self.assertIn("run --uninstall first", self.install().stderr)
 
     def test_option_after_repo_is_rejected_instead_of_installing(self):
         r = subprocess.run(["bash", str(BIN / "install-gitleaks-hook"), str(self.repo), "--uninstall"], capture_output=True, text=True)
