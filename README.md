@@ -7,6 +7,16 @@ Two small git tools. One measures how many recent commits undo earlier work; the
 - `bin/revert-rate`: the share of commits that **undo earlier work** (revert, rollback, back out, undo, plus four Spanish forms: "revertir", "revierte", "deshace" and "vuelta atrás"), per repository over the last N days (`--days`, 7 by default; `--days 36500` counts the whole history), across all branches. A rising rate is a cheap signal of rushed or low-quality changes. Read-only; markdown table or JSON; `--max-rate` makes it a CI gate. In GitHub Actions set `fetch-depth: 0` in `actions/checkout`, which fetches a single commit by default (a shallow clone gives a warning); a repository with no commits in the window passes, with a warning. A path that is not a readable git repository is listed in the output and exits 2, with or without `--max-rate`. A folder inside a repository measures that whole repository and prints a warning.
 - `bin/install-gitleaks-hook`: installs a `pre-commit` hook that runs [`gitleaks git --staged`](https://github.com/gitleaks/gitleaks) and blocks the commit if gitleaks finds a possible secret in the staged changes. It keeps an existing pre-commit hook and runs it first if it is executable, refuses to install over another hook if a `pre-commit.chained` file is already there, is idempotent, honors `core.hooksPath` and can be removed with `--uninstall`. If `core.hooksPath` is a folder outside the repository, or an absolute path in your global or system Git configuration, it changes nothing and exits 1: the hook would run in every repository that uses that folder. A relative path in that configuration is accepted as long as it stays inside the repository, because each repository then has its own folder. Add `--shared` to install it there anyway; `--uninstall` then removes it for all of them. On Husky 9 it changes nothing, exits 1 and prints the line to add to `.husky/pre-commit`; that line has no version check, so use gitleaks 8.20.0 or newer.
 
+## Try it with one command
+
+```sh
+uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/git-quality-metrics/v0.3.0/bin/revert-rate --days 36500 requests
+```
+
+Replace `requests` with the folder of your own clone; `--days 36500` covers about 100 years, so the whole history. The recording measures a clone of [psf/requests](https://github.com/psf/requests). You also need git and [uv](https://docs.astral.sh/uv/).
+
+![Terminal: revert-rate counts 63 reverts in 6739 commits of requests, 0.9 %](docs/demo.gif)
+
 ## Install
 
 ```sh
