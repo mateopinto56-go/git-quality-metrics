@@ -80,15 +80,6 @@ class RevertRate(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("invalid --pattern", r.stderr); self.assertNotIn("Traceback", r.stderr)
 
-    def test_same_directory_name_keeps_both_repos(self):
-        a, b = Path(tempfile.mkdtemp()) / "app", Path(tempfile.mkdtemp()) / "app"
-        for d in (a, b):
-            d.mkdir(); git(d, "init", "-q", "-b", "main")
-        rows = json.loads(revert_rate("--json", a, b).stdout)
-        self.assertEqual(len(rows), 2)
-        self.assertEqual(rows[0]["name"], "app")
-        self.assertNotEqual(rows[0]["name"], rows[1]["name"])
-
     def test_a_third_repository_with_the_same_name_is_not_lost(self):
         top = Path(tempfile.mkdtemp()).resolve()
         for path, subject in (("n1/app", "a"), ("n2/x/app", "Revert x"), ("n3/x/app", "a")):
@@ -119,8 +110,8 @@ class RevertRate(unittest.TestCase):
 
     def test_table_output_and_empty_repo(self):
         d = make_repo(["a"])
-        out = revert_rate(d).stdout
-        self.assertIn("| Repository |", out); self.assertIn("0.0 %", out)
+        out = revert_rate(d, make_repo([])).stdout
+        self.assertIn("| Repository |", out); self.assertIn("0.0 %", out); self.assertIn(" | 0 | 0 | - |", out)
 
     def test_not_a_repo_and_config_file(self):
         d = make_repo(["Revert x"])
@@ -163,17 +154,13 @@ class RevertRate(unittest.TestCase):
             self.assertNotIn("Traceback", r.stderr)
 
     def test_days_window_excludes_old_commits(self):
-        d = Path(tempfile.mkdtemp()); git(d, "init", "-q", "-b", "main")
-        (d / "a").write_text("1"); git(d, "add", "-A")
-        git(d, "commit", "-q", "-m", "Revert old", env={"GIT_AUTHOR_DATE": "2001-01-01T00:00:00", "GIT_COMMITTER_DATE": "2001-01-01T00:00:00"})
+        d = make_repo([])
+        git(d, "commit", "-q", "--allow-empty", "-m", "Revert old", env={"GIT_AUTHOR_DATE": "2001-01-01T00:00:00", "GIT_COMMITTER_DATE": "2001-01-01T00:00:00"})
         self.assertEqual(json.loads(revert_rate("--json", "--days", "7", d).stdout)[0]["commits"], 0)
 
     def test_empty_subject_commit_is_counted(self):
-        d = Path(tempfile.mkdtemp()); git(d, "init", "-q", "-b", "main")
-        (d / "a").write_text("1"); git(d, "add", "-A")
-        git(d, "commit", "-q", "--allow-empty-message", "-m", "")
-        (d / "b").write_text("2"); git(d, "add", "-A")
-        git(d, "commit", "-q", "-m", "Revert x")
+        d = make_repo([])
+        git(d, "commit", "-q", "--allow-empty", "--allow-empty-message", "-m", ""); git(d, "commit", "-q", "--allow-empty", "-m", "Revert x")
         rows = json.loads(revert_rate("--json", d).stdout)
         self.assertEqual(rows[0]["commits"], 2)
         self.assertEqual(rows[0]["reverts"], 1)
@@ -260,14 +247,9 @@ class RevertRate(unittest.TestCase):
         self.assertEqual(r.returncode, 2); self.assertRegex(r.stderr, "warning: .*: fatal: ")
 
     def test_a_missing_old_commit_does_not_stop_the_count(self):
-        d = make_repo([]); tree = subprocess.run(["git", "-C", str(d), "mktree"], input="", capture_output=True, text=True, check=True).stdout.strip()
-        who = "T <t@example.com> 1500000000 +0000"
-        last = subprocess.run(["git", "-C", str(d), "hash-object", "-t", "commit", "-w", "--stdin"], capture_output=True, text=True, check=True,
-                              input="tree %s\nparent %s\nauthor %s\ncommitter %s\n\nold\n" % (tree, "1" * len(tree), who, who)).stdout.strip()  # its parent does not exist
-        for i in range(22):
-            old = dict.fromkeys(("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"), "2020-01-%02dT00:00:00Z" % (i + 1)) if i < 20 else {}
-            last = git(d, "commit-tree", tree, "-p", last, "-m", "Revert %d" % i, env=old).stdout.strip()
-        git(d, "update-ref", "refs/heads/main", last)
+        now = int(time.time())
+        d = raw_commits(("old", "1500000000 +0000", "1" * 40), *(("Revert %d" % i, "%d +0000" % (1580000000 + i * 86400)) for i in range(20)),
+                        ("Revert 20", "%d +0000" % (now - 100)), ("Revert 21", "%d +0000" % (now - 50)))  # the parent of the first one does not exist
         r = revert_rate("--json", d)
         self.assertEqual(json.loads(r.stdout)[0].get("commits"), 2, r.stderr); self.assertEqual(r.returncode, 0); self.assertIn("cannot read all of its history", r.stderr)
         self.assertEqual(revert_rate("--days", "36500", d).returncode, 2)  # the whole history cannot be counted
@@ -387,7 +369,7 @@ class Hook(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             secret = self.repo / "a secret.txt"; secret.write_text("FAKE_SECRET\n")
             r = self.commit("0", FAKE_GITLEAKS_VERSION=version)
-            self.assertNotEqual(r.returncode, 0, repr(version)); self.assertIn("8.20.0", r.stderr)
+            self.assertNotEqual(r.returncode, 0, repr(version)); self.assertIn("8.20.0", r.stderr); self.assertIn("possible secret", r.stderr)
             secret.unlink()
 
     def test_an_old_gitleaks_without_a_version_number_is_not_reported_as_a_secret(self):
@@ -395,11 +377,6 @@ class Hook(unittest.TestCase):
         self.install()
         r = self.commit("1", FAKE_GITLEAKS_VERSION="version is set by build process", FAKE_NO_STDIN="1")
         self.assertNotEqual(r.returncode, 0); self.assertIn("nothing was scanned", r.stderr); self.assertIn("8.20.0", r.stderr); self.assertNotIn("possible secret", r.stderr)
-        r = self.commit("0", FAKE_GITLEAKS_VERSION="version is set by build process")  # with `stdin` it still scans
-        self.assertEqual(r.returncode, 0, r.stderr)
-        (self.repo / "s.txt").write_text("FAKE_SECRET\n")
-        r = self.commit("0", FAKE_GITLEAKS_VERSION="version is set by build process")
-        self.assertNotEqual(r.returncode, 0); self.assertIn("possible secret", r.stderr)
 
     def test_a_git_dir_in_the_environment_does_not_change_the_repository(self):
         other = make_repo(["init"])
@@ -444,11 +421,28 @@ class Hook(unittest.TestCase):
         self.assertNotIn("managed by git-quality-metrics", hook.read_text())
         self.assertFalse((self.repo / ".git" / "hooks" / "pre-commit.chained").exists())
 
+    def test_uninstall_leaves_the_hook_of_another_tool(self):
+        hook = self.repo / ".git" / "hooks" / "pre-commit"; hook.write_text("#!/bin/sh\nexit 1\n")
+        r = self.install("--uninstall")
+        self.assertEqual((r.returncode, r.stdout), (0, "not installed\n")); self.assertEqual(hook.read_text(), "#!/bin/sh\nexit 1\n")
+
+    def test_an_existing_chained_hook_is_not_overwritten(self):
+        hook = self.repo / ".git" / "hooks" / "pre-commit"; chained = hook.parent / "pre-commit.chained"
+        hook.write_text("new\n"); chained.write_text("old\n")
+        r = self.install()
+        self.assertEqual((hook.read_text(), chained.read_text()), ("new\n", "old\n"))
+        self.assertEqual(r.returncode, 1); self.assertIn("already exists", r.stderr)
+
+    def test_a_folder_in_the_place_of_the_hook_is_refused(self):
+        hook = self.repo / ".git" / "hooks" / "pre-commit"; hook.mkdir()
+        r = self.install()
+        self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("is a folder", r.stderr); self.assertEqual(list(hook.iterdir()), [])
+
     def test_help_unknown_option_and_plain_directory(self):
         run = lambda *a: subprocess.run(["bash", str(BIN / "install-gitleaks-hook"), *map(str, a)], capture_output=True, text=True)
         for flag in ("--help", "-h"):
             r = run(flag)
-            self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("install-gitleaks-hook", r.stdout)
+            self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("install-gitleaks-hook", r.stdout); self.assertIn("--shared installs there anyway", r.stdout)
         self.assertEqual(run("--bogus", self.repo).returncode, 2)
         r = run(tempfile.mkdtemp())
         self.assertEqual(r.returncode, 2)
@@ -496,6 +490,14 @@ class Hook(unittest.TestCase):
             # a relative path gives each repository its own folder
             git(self.repo, "config", "--file", str(config), "core.hooksPath", ".githooks")
             r = self.install(); self.assertEqual(r.returncode, 0, r.stderr); self.assertTrue((self.repo / ".githooks" / "pre-commit").exists())
+
+    def test_system_settings_and_windows_paths_are_shared_too(self):
+        config = self.stub_dir / "shared.gitconfig"
+        for scope in ({"GIT_CONFIG_GLOBAL": str(config)}, {"GIT_CONFIG_SYSTEM": str(config), "GIT_CONFIG_NOSYSTEM": "0"}):
+            for path in (str(self.repo / "my-hooks"), "C:/hooks"):
+                with self.subTest(path, scope=list(scope)[0]), unittest.mock.patch.dict(os.environ, scope):
+                    git(self.repo, "config", "--file", str(config), "core.hooksPath", path)
+                    r = self.install(); self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("--shared", r.stderr)
 
     def test_failed_install_keeps_the_previous_hook(self):
         hooks = self.repo / ".git" / "hooks"; hook = hooks / "pre-commit"
@@ -562,6 +564,8 @@ class Hook(unittest.TestCase):
         self.assertEqual(r.returncode, 1); self.assertIn("Husky", r.stderr); self.assertIn("gitleaks git --staged", r.stderr); self.assertIn("8.20.0", r.stderr)
         self.assertEqual(shim.read_text(), before)
         self.assertFalse((generated / "pre-commit.chained").exists())
+        shim.write_text("# managed by git-quality-metrics: gitleaks-pre-commit\n")  # left by a version that did not refuse
+        self.assertIn("run --uninstall first", self.install().stderr)
 
     def test_option_after_repo_is_rejected_instead_of_installing(self):
         r = subprocess.run(["bash", str(BIN / "install-gitleaks-hook"), str(self.repo), "--uninstall"], capture_output=True, text=True)
