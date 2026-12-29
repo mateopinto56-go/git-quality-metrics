@@ -47,7 +47,7 @@ Salida de ejemplo:
 
 ## Límites
 
-`revert-rate` lee solo el **asunto** de los commits; una reversión con un asunto sin relación no se cuenta, y un asunto que solo menciona «undo» sí. Usa `--pattern` para adaptarlo. El hook solo analiza lo preparado y se puede saltar con `git commit --no-verify`; ejecuta también `gitleaks` en CI.
+`revert-rate` lee solo el **asunto** de los commits; una reversión con un asunto sin relación no se cuenta. La palabra tiene que ir al principio o detrás de un prefijo como `fix(web):`, así que «Add an undo button» no cuenta (en la v0.3.0 sí), y «fix: undo button is too small» sí. Usa `--pattern` para adaptarlo. El hook solo analiza lo preparado y se puede saltar con `git commit --no-verify`; ejecuta también `gitleaks` en CI.
 
 ## Pruebas
 

@@ -73,6 +73,16 @@ class RevertRate(unittest.TestCase):
         rows = json.loads(revert_rate("--json", d).stdout)
         self.assertEqual((rows[0]["commits"], rows[0]["reverts"]), (3, 1))
 
+    def test_a_commit_that_only_mentions_an_undo_is_not_one(self):
+        undone = ['Revert "a"', "revert: a", "fix(web): revert a", "[meta] Reverted a", 'Fixed #12 -- Reverted "Fixed #11"', "\U0001f519 Rollback a", "ABC-12: roll back a", "Backed out 69b110d53",
+                  'Partial revert "a"', "chore: restore a (revert #12)", "Merge pull request #12 from x/revert-11-a", "Merge branch 'revert-11'", "Vuelta atr\u00e1s de a", "a: deshace b"]
+        kept = ["Move Undo and Redo to the left", "Add a rollback command", "fix: keep native undo in inputs", "Fix preferences reverting on start", "Merge pull request #12 from x/undo-redo-toolbar",
+                "Add Txn::Rollback", "test reverts of accounts", "docs: when to revert"]
+        row = json.loads(revert_rate("--json", make_repo(undone)).stdout)[0]
+        self.assertEqual(row["reverts"], len(undone))
+        row = json.loads(revert_rate("--json", make_repo(kept)).stdout)[0]
+        self.assertEqual((row["reverts"], row["commits"]), (0, len(kept)))
+
     def test_custom_pattern(self):
         d = make_repo(["oops", "fine"])
         self.assertEqual(json.loads(revert_rate("--json", "--pattern", "oops", d).stdout)[0]["reverts"], 1)
@@ -172,7 +182,7 @@ class RevertRate(unittest.TestCase):
         # fake `git` that prints a date and a Latin-1 subject, so no real repository is needed
         stub_dir = Path(tempfile.mkdtemp())
         stub = stub_dir / "git"
-        stub.write_text('#!/bin/sh\nnow=$(date +%s); printf "$now commit 1\\n caf\\351 revert\\n$now commit 2\\n ok\\n"\n'); stub.chmod(0o755)
+        stub.write_text('#!/bin/sh\nnow=$(date +%s); printf "$now commit 1\\n caf\\351: revert x\\n$now commit 2\\n ok\\n"\n'); stub.chmod(0o755)
         r = subprocess.run([sys.executable, str(BIN / "revert-rate"), "--json", "x"], capture_output=True, text=True,
                            env={**os.environ, "PATH": str(stub_dir) + os.pathsep + os.environ["PATH"]})
         self.assertEqual(r.returncode, 0, r.stderr)

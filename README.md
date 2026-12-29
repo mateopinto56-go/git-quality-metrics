@@ -47,7 +47,7 @@ Sample output:
 
 ## Limits
 
-`revert-rate` reads commit **subjects** only; a revert with an unrelated subject is not counted, and a subject that merely mentions "undo" is. Use `--pattern` to adapt it. The hook only scans what is staged and can be bypassed with `git commit --no-verify`; run `gitleaks` in CI as well.
+`revert-rate` reads commit **subjects** only; a revert with an unrelated subject is not counted. The word has to be at the start or after a prefix such as `fix(web):`, so "Add an undo button" does not count (it does in v0.3.0), and "fix: undo button is too small" does. Use `--pattern` to adapt it. The hook only scans what is staged and can be bypassed with `git commit --no-verify`; run `gitleaks` in CI as well.
 
 ## Tests
 

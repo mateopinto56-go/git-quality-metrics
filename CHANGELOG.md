@@ -2,6 +2,10 @@
 
 What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- `revert-rate` counted every subject that mentions an undo, such as "Move Undo and Redo to the left" or "Add rollback for live preview". Now the word has to be at the start or after a prefix such as `fix(web):`. It still finds "(revert #12)" and the merge of a branch such as `revert-12`. Your rate can go down, so look at the number you give to `--max-rate`. If you use `--pattern`, nothing changes.
+
 ## [v0.3.0](https://github.com/mateopinto56-go/git-quality-metrics/releases/tag/v0.3.0) - 2026-12-23
 
 Fixes `revert-rate --max-rate` passing without having checked the history, both tools when `GIT_DIR` is set, as in a hook of a linked worktree, an installer that could say "installed" without installing the hook, and a rare way to lose your previous hook. All of these problems are present in v0.2.1. If you call these tools from a hook or in CI, update.
