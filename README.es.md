@@ -10,7 +10,7 @@ Dos herramientas de git pequeñas. Una mide cuántos commits recientes deshacen 
 ## Pruébalo con una sola orden
 
 ```sh
-uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/git-quality-metrics/v0.3.0/bin/revert-rate --days 36500 requests
+uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/git-quality-metrics/v0.4.0/bin/revert-rate --days 36500 requests
 ```
 
 Cambia `requests` por la carpeta de tu propio clon; `--days 36500` abarca unos 100 años, es decir, todo el historial. La grabación mide un clon de [psf/requests](https://github.com/psf/requests). También necesitas git y [uv](https://docs.astral.sh/uv/).

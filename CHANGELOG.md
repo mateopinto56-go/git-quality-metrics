@@ -2,7 +2,7 @@
 
 What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## [v0.4.0](https://github.com/mateopinto56-go/git-quality-metrics/releases/tag/v0.4.0) - 2026-12-30
 
 - `revert-rate` counted every subject that mentions an undo, such as "Move Undo and Redo to the left" or "Add rollback for live preview". Now the word has to be at the start or after a prefix such as `fix(web):`, `ABC-12` or `Automated`. It still finds "(revert #12)" and the merge of any branch with the word `revert` in its name. Your rate can go down, so look at the number you give to `--max-rate`. If you use `--pattern`, nothing changes.
 
