@@ -6,7 +6,7 @@
 A high revert rate is a cheap signal of low-quality or rushed changes. For every repository it counts,
 over the last N days and across all branches, the commits whose subject matches the pattern, against all commits.
 The default finds revert, rollback, back out, undo, revertir, revierte, deshace and vuelta atrás at the start of the
-subject or after a prefix such as "fix(web):", and also "(revert #12)" and the merge of a branch such as revert-12.
+subject or after a prefix such as "fix(web):" or "ABC-12", and also "(revert #12)" and the merge of a branch such as revert-12.
 A number of days that goes back past 1970, such as 36500, counts the whole history.
 Repositories come from the arguments and/or a JSON file {"name": "/path/to/repo", ...}.
 Exit codes: 0 ok; 1 a repository is above --max-rate; 2 usage error, or a repository could not be read
@@ -16,8 +16,12 @@ measures that outer repository and prints a warning, so give the repository root
 import argparse, json, os, re, subprocess, sys, time
 
 UNDO = r"(revert(s|ed|ing)?|roll(s|ed|ing)? ?back|back(s|ed|ing)? out|undo(es|ne)?|revertir|revierte|deshace|vuelta atr[aá]s)\b"
-# At the start, or after "fix(web):", "[web]", "Fixed #12 --" or "Partial". Anywhere else it is almost always the undo of a program: "Add an undo button".
-DEFAULT_PATTERN = r"(^\W*|(?<!:):(?!:)\W*|\]\W*| -- |\bpartial(ly)? )" + UNDO + r"|\(revert(s|ed)?\b[^()]*\)|^(rollup )?merge .*\brevert\b"
+# At the start, or after one of these. Anywhere else it is almost always the undo of a program: "Add an undo button".
+BEFORE = "|".join((
+    r"^\W*", r"(?<!:):(?!:)\W*", r"\]\W*", r"^\([^()]*\)\W*", r" (?:--?|[|\u2013\u2014]) ",  # fix(web): · [web] · (web) · web - · Fixed #12 --
+    r"^\W*(?:[a-z][a-z0-9_]*-|(?:bug|issue|pr|gh)? ?#?)\d+\W+",  # ABC-12 · Bug 12 - · #12
+    r"^(?:fixup|squash|amend)! ", r"^(?:auto(?:mated|matic)?|manual(?:ly)?|temporar(?:y|ily))[ -]", r"\bpartial(?:ly)? "))
+DEFAULT_PATTERN = "(" + BEFORE + ")" + UNDO + r"|\(revert(s|ed)?\b[^()]*\)|^(rollup )?merge .*\brevert\b"
 
 
 def tell(text):

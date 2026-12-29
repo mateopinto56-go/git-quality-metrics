@@ -15,7 +15,7 @@ uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/git-quality
 
 Replace `requests` with the folder of your own clone; `--days 36500` covers about 100 years, so the whole history. The recording measures a clone of [psf/requests](https://github.com/psf/requests). You also need git and [uv](https://docs.astral.sh/uv/).
 
-![Terminal: revert-rate counts 63 reverts in 6739 commits of requests, 0.9 %](docs/demo.gif)
+![Terminal: revert-rate counts 63 reverts in 6741 commits of requests, 0.9 %](docs/demo.gif)
 
 ## Install
 
@@ -47,7 +47,7 @@ Sample output:
 
 ## Limits
 
-`revert-rate` reads commit **subjects** only; a revert with an unrelated subject is not counted. The word has to be at the start or after a prefix such as `fix(web):`, so "Add an undo button" does not count (it does in v0.3.0), and "fix: undo button is too small" does. Use `--pattern` to adapt it. The hook only scans what is staged and can be bypassed with `git commit --no-verify`; run `gitleaks` in CI as well.
+`revert-rate` reads commit **subjects** only; a revert with an unrelated subject is not counted. The word has to be at the start or after a prefix such as `fix(web):`, `ABC-12` or `Automated`, so "Add an undo button" does not count (it does in v0.3.0), and "fix: undo button is too small" does. Use `--pattern` to adapt it. The hook only scans what is staged and can be bypassed with `git commit --no-verify`; run `gitleaks` in CI as well.
 
 ## Tests
 
