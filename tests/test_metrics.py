@@ -75,7 +75,7 @@ class RevertRate(unittest.TestCase):
 
     def test_a_commit_that_only_mentions_an_undo_is_not_one(self):
         undone = ['Revert "a"', "revert: a", "fix(web): revert a", "[meta] Reverted a", 'Fixed #12 -- Reverted "Fixed #11"', "\U0001f519 Rollback a", "ABC-12: roll back a", "Backed out 69b110d53",
-                  'Partial revert "a"', "chore: restore a (revert #12)", "Merge pull request #12 from x/revert-11-a", "Merge branch 'revert-11'", "Vuelta atr\u00e1s de a", "a: deshace b",
+                  'Partial revert "a"', "chore: restore a (revert #12)", "Merge pull request #12 from x/revert-11-a", "Merge branch 'revert-11'", "Merge branch 'revert_11'", "Merged in revert-pr-3 (pull request #4)", "Vuelta atr\u00e1s de a", "a: deshace b",
                   "ABC-123 Revert a", "Bug 12 - Back out a", "#12 Revert a", "(web) revert a", "web - revert a", "web \u2014 revert a", "Automated rollback of a", "Temporarily revert a", 'fixup! Revert "a"']
         kept = ["Move Undo and Redo to the left", "Add a rollback command", "fix: keep native undo in inputs", "Fix preferences reverting on start", "Merge pull request #12 from x/undo-redo-toolbar",
                 "Add Txn::Rollback", "test reverts of accounts", "docs: when to revert"]

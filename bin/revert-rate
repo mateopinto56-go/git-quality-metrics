@@ -21,7 +21,7 @@ BEFORE = "|".join((
     r"^\W*", r"(?<!:):(?!:)\W*", r"\]\W*", r"^\([^()]*\)\W*", r" (?:--?|[|\u2013\u2014]) ",  # fix(web): · [web] · (web) · web - · Fixed #12 --
     r"^\W*(?:[a-z][a-z0-9_]*-|(?:bug|issue|pr|gh)? ?#?)\d+\W+",  # ABC-12 · Bug 12 - · #12
     r"^(?:fixup|squash|amend)! ", r"^(?:auto(?:mated|matic)?|manual(?:ly)?|temporar(?:y|ily))[ -]", r"\bpartial(?:ly)? "))
-DEFAULT_PATTERN = "(" + BEFORE + ")" + UNDO + r"|\(revert(s|ed)?\b[^()]*\)|^(rollup )?merge .*\brevert\b"
+DEFAULT_PATTERN = "(" + BEFORE + ")" + UNDO + r"|\(revert(s|ed)?\b[^()]*\)|^(rollup )?merged? .*(?<![a-z])revert(?![a-z])"
 
 
 def tell(text):
