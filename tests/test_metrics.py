@@ -2,6 +2,8 @@ import json, os, shutil, subprocess, sys, tempfile, time, unittest, unittest.moc
 from pathlib import Path
 
 BIN = Path(__file__).resolve().parent.parent / "bin"
+for k in [k for k in os.environ if k.startswith("GIT_")]:
+    del os.environ[k]  # inside a git hook, the git commands of the tests would write to the repository of the hook
 # keep the machine config out: a global core.hooksPath would send the hook tests into the real global hooks
 os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 GIT_ENV = {"GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.com"}
