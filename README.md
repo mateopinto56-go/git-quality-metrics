@@ -2,20 +2,20 @@ English | [Español](README.es.md)
 
 # git-quality-metrics
 
-Two small git tools. One measures how many recent commits undo earlier work; the other installs a hook that stops a commit when `gitleaks` finds a possible secret in it. `revert-rate` needs only Python and git; the hook also needs `gitleaks`.
+Two small git tools:
 
-- `bin/revert-rate`: the share of commits that **undo earlier work** (revert, rollback, back out, undo, plus four Spanish forms: "revertir", "revierte", "deshace" and "vuelta atrás"), per repository over the last N days (`--days`, 7 by default; `--days 36500` counts the whole history), across all branches. A rising rate is a cheap signal of rushed or low-quality changes. Read-only; markdown table or JSON; `--max-rate` makes it a CI gate. In GitHub Actions set `fetch-depth: 0` in `actions/checkout`, which fetches a single commit by default (a shallow clone gives a warning); a repository with no commits in the window passes, with a warning. A path that is not a readable git repository is listed in the output and exits 2, with or without `--max-rate`. A folder inside a repository measures that whole repository and prints a warning.
-- `bin/install-gitleaks-hook`: installs a `pre-commit` hook that runs [`gitleaks git --staged`](https://github.com/gitleaks/gitleaks) and blocks the commit if gitleaks finds a possible secret in the staged changes. It keeps an existing pre-commit hook and runs it first if it is executable, refuses to install over another hook if a `pre-commit.chained` file is already there, is idempotent, honors `core.hooksPath` and can be removed with `--uninstall`. If `core.hooksPath` is a folder outside the repository, or an absolute path in your global or system Git configuration, it changes nothing and exits 1: the hook would run in every repository that uses that folder. A relative path in that configuration is accepted as long as it stays inside the repository, because each repository then has its own folder. Add `--shared` to install it there anyway; `--uninstall` then removes it for all of them. On Husky 9 it changes nothing, exits 1 and prints the line to add to `.husky/pre-commit`; that line has no version check, so use gitleaks 8.20.0 or newer.
+- `revert-rate` measures how many recent commits undo earlier work. It needs only Python and git.
+- `install-gitleaks-hook` installs a hook that stops a commit when `gitleaks` finds a possible secret in it. The hook also needs `gitleaks`.
 
 ## Try it with one command
 
 ```sh
-uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/git-quality-metrics/v0.3.0/bin/revert-rate --days 36500 requests
+uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/git-quality-metrics/v0.4.0/bin/revert-rate --days 36500 requests
 ```
 
 Replace `requests` with the folder of your own clone; `--days 36500` covers about 100 years, so the whole history. The recording measures a clone of [psf/requests](https://github.com/psf/requests). You also need git and [uv](https://docs.astral.sh/uv/).
 
-![Terminal: revert-rate counts 63 reverts in 6739 commits of requests, 0.9 %](docs/demo.gif)
+![Terminal: revert-rate counts 67 reverts in 6741 commits of requests, 1.0 %](docs/demo.gif)
 
 ## Install
 
@@ -45,9 +45,28 @@ Sample output:
 | my-app | 42 | 3 | 7.1 % |
 ```
 
+## What `revert-rate` counts
+
+- The share of commits that **undo earlier work**: revert, rollback, back out, undo, plus four Spanish forms ("revertir", "revierte", "deshace" and "vuelta atrás").
+- It counts per repository over the last N days, across all branches: `--days`, 7 by default; `--days 36500` counts the whole history.
+- A rising rate is a cheap signal of rushed or low-quality changes. Read-only; markdown table or JSON; `--max-rate` makes it a CI gate.
+- In GitHub Actions set `fetch-depth: 0` in `actions/checkout`, which fetches a single commit by default (a shallow clone gives a warning); a repository with no commits in the window passes, with a warning.
+- A path that is not a readable git repository is listed in the output and exits 2, with or without `--max-rate`.
+- A folder inside a repository measures that whole repository and prints a warning.
+
+## What `install-gitleaks-hook` does
+
+- It installs a `pre-commit` hook that runs [`gitleaks git --staged`](https://github.com/gitleaks/gitleaks) and blocks the commit if gitleaks finds a possible secret in the staged changes.
+- It keeps an existing pre-commit hook and runs it first if it is executable. It refuses to install over another hook if a `pre-commit.chained` file is already there.
+- It is idempotent, honors `core.hooksPath` and can be removed with `--uninstall`.
+- If `core.hooksPath` is a folder outside the repository, or an absolute path in your global or system Git configuration, it changes nothing and exits 1: the hook would run in every repository that uses that folder.
+- A relative path in that configuration is accepted as long as it stays inside the repository, because each repository then has its own folder.
+- Add `--shared` to install it in a shared folder anyway; `--uninstall` then removes it for every repository that uses it.
+- On Husky 9 it changes nothing, exits 1 and prints the line to add to `.husky/pre-commit`; that line has no version check, so use gitleaks 8.20.0 or newer.
+
 ## Limits
 
-`revert-rate` reads commit **subjects** only; a revert with an unrelated subject is not counted, and a subject that merely mentions "undo" is. Use `--pattern` to adapt it. The hook only scans what is staged and can be bypassed with `git commit --no-verify`; run `gitleaks` in CI as well.
+`revert-rate` reads commit **subjects** only; a revert with an unrelated subject is not counted. The word has to be at the start or after a prefix such as `fix(web):`, `ABC-12` or `Automated`, so "Add an undo button" does not count (it does in v0.3.0), and "fix: undo button is too small" does. Use `--pattern` to adapt it. The hook only scans what is staged and can be bypassed with `git commit --no-verify`; run `gitleaks` in CI as well.
 
 ## Tests
 

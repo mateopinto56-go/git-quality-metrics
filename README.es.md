@@ -2,20 +2,20 @@
 
 # git-quality-metrics
 
-Dos herramientas de git pequeñas. Una mide cuántos commits recientes deshacen trabajo previo; la otra instala un hook que detiene un commit cuando `gitleaks` encuentra en él un posible secreto. `revert-rate` solo necesita Python y git; el hook necesita además `gitleaks`.
+Dos herramientas de git pequeñas:
 
-- `bin/revert-rate`: la proporción de commits que **deshacen trabajo previo** (revert, rollback, back out, undo y cuatro formas en español: «revertir», «revierte», «deshace» y «vuelta atrás»), por repositorio, en los últimos N días (`--days`, 7 por defecto; con `--days 36500` cuenta todo el historial) y en todas las ramas. Una tasa creciente es una señal barata de cambios apresurados o de baja calidad. Solo lectura; tabla markdown o JSON; `--max-rate` la convierte en una puerta de CI. En GitHub Actions pon `fetch-depth: 0` en `actions/checkout`, que por defecto trae un solo commit (un clon superficial da un aviso); un repositorio sin commits en la ventana pasa, con un aviso. Una ruta que no es un repositorio git legible aparece en la salida y sale con 2, con o sin `--max-rate`. Una carpeta de dentro de un repositorio mide ese repositorio entero y muestra un aviso.
-- `bin/install-gitleaks-hook`: instala un hook `pre-commit` que ejecuta [`gitleaks git --staged`](https://github.com/gitleaks/gitleaks) y bloquea el commit si gitleaks encuentra un posible secreto en lo preparado. Conserva el pre-commit existente y lo corre primero si es ejecutable, no se instala encima de otro hook si ya hay un archivo `pre-commit.chained`, es idempotente, respeta `core.hooksPath` y se quita con `--uninstall`. Si `core.hooksPath` es una carpeta de fuera del repositorio, o una ruta absoluta en tu configuración global o de sistema de Git, no cambia nada y sale con 1: el hook se ejecutaría en todos los repositorios que usan esa carpeta. Una ruta relativa en esa configuración se acepta si no sale del repositorio, porque así cada repositorio tiene su propia carpeta. Añade `--shared` para instalarlo ahí de todos modos; `--uninstall` lo quita entonces para todos. Con Husky 9 no cambia nada, sale con 1 y muestra la línea que hay que añadir a `.husky/pre-commit`; esa línea no comprueba la versión: usa gitleaks 8.20.0 o posterior.
+- `revert-rate` mide cuántos commits recientes deshacen trabajo previo. Solo necesita Python y git.
+- `install-gitleaks-hook` instala un hook que detiene un commit cuando `gitleaks` encuentra en él un posible secreto. El hook necesita además `gitleaks`.
 
 ## Pruébalo con una sola orden
 
 ```sh
-uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/git-quality-metrics/v0.3.0/bin/revert-rate --days 36500 requests
+uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/git-quality-metrics/v0.4.0/bin/revert-rate --days 36500 requests
 ```
 
 Cambia `requests` por la carpeta de tu propio clon; `--days 36500` abarca unos 100 años, es decir, todo el historial. La grabación mide un clon de [psf/requests](https://github.com/psf/requests). También necesitas git y [uv](https://docs.astral.sh/uv/).
 
-![Terminal: revert-rate cuenta 63 reversiones en 6739 commits de requests, 0.9 %](docs/demo.gif)
+![Terminal: revert-rate cuenta 67 reversiones en 6741 commits de requests, 1.0 %](docs/demo.gif)
 
 ## Instalación
 
@@ -45,9 +45,28 @@ Salida de ejemplo:
 | my-app | 42 | 3 | 7.1 % |
 ```
 
+## Lo que cuenta `revert-rate`
+
+- La proporción de commits que **deshacen trabajo previo**: revert, rollback, back out, undo y cuatro formas en español («revertir», «revierte», «deshace» y «vuelta atrás»).
+- Cuenta por repositorio, en los últimos N días y en todas las ramas: `--days`, 7 por defecto; con `--days 36500` cuenta todo el historial.
+- Una tasa creciente es una señal barata de cambios apresurados o de baja calidad. Solo lectura; tabla markdown o JSON; `--max-rate` la convierte en una puerta de CI.
+- En GitHub Actions pon `fetch-depth: 0` en `actions/checkout`, que por defecto trae un solo commit (un clon superficial da un aviso); un repositorio sin commits en la ventana pasa, con un aviso.
+- Una ruta que no es un repositorio git legible aparece en la salida y sale con 2, con o sin `--max-rate`.
+- Una carpeta de dentro de un repositorio mide ese repositorio entero y muestra un aviso.
+
+## Lo que hace `install-gitleaks-hook`
+
+- Instala un hook `pre-commit` que ejecuta [`gitleaks git --staged`](https://github.com/gitleaks/gitleaks) y bloquea el commit si gitleaks encuentra un posible secreto en lo preparado.
+- Conserva el pre-commit existente y lo corre primero si es ejecutable. No se instala encima de otro hook si ya hay un archivo `pre-commit.chained`.
+- Es idempotente, respeta `core.hooksPath` y se quita con `--uninstall`.
+- Si `core.hooksPath` es una carpeta de fuera del repositorio, o una ruta absoluta en tu configuración global o de sistema de Git, no cambia nada y sale con 1: el hook se ejecutaría en todos los repositorios que usan esa carpeta.
+- Una ruta relativa en esa configuración se acepta si no sale del repositorio, porque así cada repositorio tiene su propia carpeta.
+- Añade `--shared` para instalarlo de todos modos en una carpeta compartida; `--uninstall` lo quita entonces para todos los repositorios que la usan.
+- Con Husky 9 no cambia nada, sale con 1 y muestra la línea que hay que añadir a `.husky/pre-commit`; esa línea no comprueba la versión: usa gitleaks 8.20.0 o posterior.
+
 ## Límites
 
-`revert-rate` lee solo el **asunto** de los commits; una reversión con un asunto sin relación no se cuenta, y un asunto que solo menciona «undo» sí. Usa `--pattern` para adaptarlo. El hook solo analiza lo preparado y se puede saltar con `git commit --no-verify`; ejecuta también `gitleaks` en CI.
+`revert-rate` lee solo el **asunto** de los commits; una reversión con un asunto sin relación no se cuenta. La palabra tiene que ir al principio o detrás de un prefijo como `fix(web):`, `ABC-12` o `Automated`, así que «Add an undo button» no cuenta (en la v0.3.0 sí), y «fix: undo button is too small» sí. Usa `--pattern` para adaptarlo. El hook solo analiza lo preparado y se puede saltar con `git commit --no-verify`; ejecuta también `gitleaks` en CI.
 
 ## Pruebas
 
