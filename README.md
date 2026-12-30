@@ -15,7 +15,7 @@ uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/git-quality
 
 Replace `requests` with the folder of your own clone; `--days 36500` covers about 100 years, so the whole history. The recording measures a clone of [psf/requests](https://github.com/psf/requests). You also need git and [uv](https://docs.astral.sh/uv/).
 
-![Terminal: revert-rate counts 63 reverts in 6741 commits of requests, 0.9 %](docs/demo.gif)
+![Terminal: revert-rate counts 67 reverts in 6741 commits of requests, 1.0 %](docs/demo.gif)
 
 ## Install
 
