@@ -10,11 +10,11 @@ What changed in each release, newest first. Versions follow [Semantic Versioning
 
 - A last column, `Previous 14 d` with `--days 14`: the same count for the 14 days before, such as `2.5 % (1 of 40)`. In `--json` it is `previous`, with `commits`, `reverts` and `rate`.
 - When some of those commits can be missing, in a shallow clone or when Git cannot read all of the history, the column says `unknown` and `previous` is `null`. With a number of days that goes back past 1970, such as 36500, there is nothing before: the table has no such column, and `previous` is `null`.
-- The warning about a shallow clone says how to get the older ones.
+- The warning about a shallow clone says how to get the older commits.
 
 ### What was wrong
 
-- `fix(revert-rate): read dates as Git does` or `undo-redo: keep the order` counted as an undo, because the subject has the word before a hyphen. Now a hyphen and a letter after the word mean that it is a name. On 31 December, v0.4.0 counted 39 of the 140 commits in the main branch of this repository, and none of them undid anything. Now it counts 2: a branch with `revert-rate` in its name, because the merge of any branch with the word `revert` still counts.
+- `fix(revert-rate): read dates as Git does` or `undo-redo: keep the order` counted as an undo, because the subject has the word before a hyphen. Now a hyphen and a letter after the word mean that it is a name. On 31 December, v0.4.0 counted 39 of the 140 commits in the main branch of this repository, and none of them undid anything. Now it counts 2, both merges that name a branch with `revert-rate` in it: a merge that names a branch with the word `revert` still counts.
 
 ### What you need to do
 
