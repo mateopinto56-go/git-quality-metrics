@@ -15,13 +15,13 @@ measures that outer repository and prints a warning, so give the repository root
 """
 import argparse, json, os, re, subprocess, sys, time
 
-UNDO = r"(revert(s|ed|ing)?|roll(s|ed|ing)? ?back|back(s|ed|ing)? out|undo(es|ne)?|revertir|revierte|deshace|vuelta atr[aá]s)\b"
+UNDO = r"(revert(s|ed|ing)?|roll(s|ed|ing)? ?back|back(s|ed|ing)? out|undo(es|ne)?|revertir|revierte|deshace|vuelta atr[aá]s)\b(?!-[^\W\d])"  # not a name: "undo-redo: fix the order"
 # At the start, or after one of these. Anywhere else it is almost always the undo of a program: "Add an undo button".
 BEFORE = "|".join((
     r"^\W*", r"(?<!:):(?!:)\W*", r"\]\W*", r"^\([^()]*\)\W*", r" (?:--?|[|\u2013\u2014]) ",  # fix(web): · [web] · (web) · web - · Fixed #12 --
     r"^\W*(?:[a-z][a-z0-9_]*-|(?:bug|issue|pr|gh)? ?#?)\d+\W+",  # ABC-12 · Bug 12 - · #12
     r"^(?:fixup|squash|amend)! ", r"^(?:auto(?:mated|matic)?|manual(?:ly)?|temporar(?:y|ily))[ -]", r"\bpartial(?:ly)? "))
-DEFAULT_PATTERN = "(" + BEFORE + ")" + UNDO + r"|\(revert(s|ed)?\b[^()]*\)|^(rollup )?merged? .*(?<![a-z])revert(?![a-z])"
+DEFAULT_PATTERN = "(" + BEFORE + ")" + UNDO + r"|\(revert(s|ed)?\b(?!-[^\W\d])[^()]*\)|^(rollup )?merged? .*(?<![a-z])revert(?![a-z])"
 
 
 def tell(text):
