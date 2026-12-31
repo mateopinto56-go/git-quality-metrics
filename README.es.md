@@ -10,10 +10,10 @@ Dos herramientas de git pequeñas:
 ## Pruébalo con una sola orden
 
 ```sh
-uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/git-quality-metrics/v0.4.0/bin/revert-rate --days 36500 requests
+uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/git-quality-metrics/v0.5.0/bin/revert-rate --days 36500 requests
 ```
 
-Cambia `requests` por la carpeta de tu propio clon; `--days 36500` abarca unos 100 años, es decir, todo el historial. La grabación mide un clon de [psf/requests](https://github.com/psf/requests). También necesitas git y [uv](https://docs.astral.sh/uv/).
+Cambia `requests` por la carpeta de tu propio clon; `--days 36500` abarca unos 100 años, es decir, todo el historial. Con menos días, como `--days 30`, muestra además los 30 días anteriores, para comparar. La grabación mide un clon de [psf/requests](https://github.com/psf/requests). También necesitas git y [uv](https://docs.astral.sh/uv/).
 
 ![Terminal: revert-rate cuenta 67 reversiones en 6741 commits de requests, 1.0 %](docs/demo.gif)
 
@@ -40,17 +40,20 @@ install-gitleaks-hook --uninstall ~/code/my-app
 Salida de ejemplo:
 
 ```
-| Repository | Commits (14 d) | Reverts | Rate |
-| --- | --- | --- | --- |
-| my-app | 42 | 3 | 7.1 % |
+| Repository | Commits (14 d) | Reverts | Rate | Previous 14 d |
+| --- | --- | --- | --- | --- |
+| my-app | 42 | 3 | 7.1 % | 2.5 % (1 of 40) |
 ```
+
+En los últimos 14 días, 3 de 42 commits deshicieron trabajo previo; en los 14 días anteriores a esos, 1 de 40.
 
 ## Lo que cuenta `revert-rate`
 
 - La proporción de commits que **deshacen trabajo previo**: revert, rollback, back out, undo y cuatro formas en español («revertir», «revierte», «deshace» y «vuelta atrás»).
-- Cuenta por repositorio, en los últimos N días y en todas las ramas: `--days`, 7 por defecto; con `--days 36500` cuenta todo el historial.
-- Una tasa creciente es una señal barata de cambios apresurados o de baja calidad. Solo lectura; tabla markdown o JSON; `--max-rate` la convierte en una puerta de CI.
-- En GitHub Actions pon `fetch-depth: 0` en `actions/checkout`, que por defecto trae un solo commit (un clon superficial da un aviso); un repositorio sin commits en la ventana pasa, con un aviso.
+- Cuenta por repositorio, en los últimos N días y en todas las ramas: `--days`, 7 por defecto; con `--days 36500` cuenta todo el historial. Cuenta lo que hay en tu clon: haz antes `git fetch`.
+- Una tasa creciente es una señal barata de cambios apresurados o de baja calidad. La última columna es la misma cuenta en los N días anteriores, `previous` en el JSON. Compara un repositorio consigo mismo, no con otro: la forma en que un equipo une sus ramas y escribe sus asuntos cambia la tasa. Mira también las cantidades: con pocos commits, una sola reversión mueve mucho la tasa.
+- Solo lectura; tabla markdown o JSON; `--max-rate` la convierte en una puerta de CI, y mira solo los últimos N días.
+- En GitHub Actions pon `fetch-depth: 0` en `actions/checkout`, que por defecto trae un solo commit. Un clon superficial da un aviso, y sus días anteriores salen como `unknown` (`null` en el JSON). Un repositorio sin commits en la ventana pasa, con un aviso.
 - Una ruta que no es un repositorio git legible aparece en la salida y sale con 2, con o sin `--max-rate`.
 - Una carpeta de dentro de un repositorio mide ese repositorio entero y muestra un aviso.
 
@@ -66,7 +69,11 @@ Salida de ejemplo:
 
 ## Límites
 
-`revert-rate` lee solo el **asunto** de los commits; una reversión con un asunto sin relación no se cuenta. La palabra tiene que ir al principio o detrás de un prefijo como `fix(web):`, `ABC-12` o `Automated`, así que «Add an undo button» no cuenta (en la v0.3.0 sí), y «fix: undo button is too small» sí. Usa `--pattern` para adaptarlo. El hook solo analiza lo preparado y se puede saltar con `git commit --no-verify`; ejecuta también `gitleaks` en CI.
+`revert-rate` lee solo el **asunto** de los commits; una reversión con un asunto sin relación no se cuenta. La palabra tiene que ir al principio o detrás de un prefijo como `fix(web):`, `ABC-12` o `Automated`, así que «Add an undo button» no cuenta (en la v0.3.0 sí), y «fix: undo button is too small» sí. Un nombre con guion, como en `fix(revert-rate):` o `undo-redo:`, no cuenta, pero la unión de una rama con la palabra `revert` en el nombre sí.
+
+Una misma reversión puede contar más de una vez: la reversión y la unión de su rama son dos commits, y también lo son una reversión y su copia en otra rama. Una rama que se unió con squash y se borró se lleva sus commits, así que los días anteriores pueden mostrar menos commits de los que hubo. Usa `--pattern` para adaptar lo que cuenta.
+
+El hook solo analiza lo preparado y se puede saltar con `git commit --no-verify`; ejecuta también `gitleaks` en CI.
 
 ## Pruebas
 

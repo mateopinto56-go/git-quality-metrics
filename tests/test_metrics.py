@@ -135,6 +135,34 @@ class RevertRate(unittest.TestCase):
         out = revert_rate(d, make_repo([])).stdout
         self.assertIn("| Repository |", out); self.assertIn("0.0 %", out); self.assertIn(" | 0 | 0 | - |", out)
 
+    def test_compares_with_the_same_number_of_days_before(self):
+        now = int(time.time())
+        def days_ago(*commits): return raw_commits(*((s, "%d +0000" % (now - d * 86400)) for s, d in commits))
+        worse = days_ago(("Revert z", 15), ("a", 13), ("b", 12), ("Revert b", 11), ("c", 8), ("d", 2), ("Revert d", 1))
+        better = days_ago(("a", 13), ("Revert a", 8), ("b", 1)); new = days_ago(("a", 3))
+        r = revert_rate("--json", "--max-rate", "49", worse, better, new)
+        self.assertEqual([(x["rate"], x["previous"]) for x in json.loads(r.stdout)],
+                         [(50, {"commits": 4, "reverts": 1, "rate": 25}), (0, {"commits": 2, "reverts": 1, "rate": 50}), (0, {"commits": 0, "reverts": 0, "rate": None})])
+        self.assertEqual((r.returncode, revert_rate("--max-rate", "49", better).returncode), (1, 0))  # the limit looks only at the last days
+        lines = revert_rate(worse, better, new, tempfile.mkdtemp()).stdout.splitlines()
+        self.assertTrue(lines[0].endswith("| Rate | Previous 7 d |"), lines[0]); self.assertEqual({x.count("|") for x in lines}, {6})
+        self.assertEqual([x.split("|", 4)[4].strip() for x in lines[2:]], ["50.0 % | 25.0 % (1 of 4) |", "0.0 % | 50.0 % (1 of 2) |", "0.0 % | no commits |", "- | - |"])
+
+    def test_the_previous_days_are_unknown_when_commits_can_be_missing(self):
+        now = int(time.time())
+        d = raw_commits(("a", "%d +0000" % (now - 12 * 86400)), ("Revert a", "%d +0000" % (now - 10 * 86400)), ("b", "%d +0000" % (now - 100)))
+        clone = Path(tempfile.mkdtemp()) / "clone"; git(d, "clone", "-q", "--depth", "2", d.as_uri(), str(clone))
+        gap = raw_commits(("a", "%d +0000" % (now - 10 * 86400), "1" * 40), ("b", "1580000000 +0000"), ("c", "%d +0000" % (now - 100)))
+        for repo, why in ((clone, "git fetch --unshallow"), (gap, "previous 7 days are unknown")):
+            r = revert_rate("--json", repo)
+            self.assertEqual([(x["commits"], x["previous"]) for x in json.loads(r.stdout)], [(1, None)], r.stderr); self.assertIn(why, r.stderr)
+            self.assertIn("| 0.0 % | unknown |", revert_rate(repo).stdout)
+
+    def test_the_whole_history_has_nothing_before(self):
+        d = make_repo(["Revert a", "b"])
+        self.assertIsNone(json.loads(revert_rate("--json", "--days", "36500", d).stdout)[0]["previous"])
+        self.assertEqual(revert_rate("--days", "36500", d).stdout.splitlines(), ["| Repository | Commits (36500 d) | Reverts | Rate |", "| --- | --- | --- | --- |", "| %s | 2 | 1 | 50.0 %% |" % d.name])
+
     def test_not_a_repo_and_config_file(self):
         d = make_repo(["Revert x"])
         cfg = Path(tempfile.mkdtemp()) / "repos.json"
