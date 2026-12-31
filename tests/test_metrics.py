@@ -121,6 +121,13 @@ class RevertRate(unittest.TestCase):
         self.assertEqual(revert_rate("--max-rate", "10", d).returncode, 1)
         self.assertEqual(revert_rate("--max-rate", "90", d).returncode, 0)
 
+    def test_the_limits_themselves_are_allowed(self):
+        """Exactly at --max-rate is not above it, and one day is the shortest window there is."""
+        d = make_repo(["add", "Revert add"])  # 50 %
+        for limit, code in (("50", 0), ("49.9", 1)):
+            r = revert_rate("--days", "1", "--max-rate", limit, d)
+            self.assertEqual((r.returncode, r.stderr), (code, ""), limit)
+
     def test_table_output_and_empty_repo(self):
         d = make_repo(["a"])
         out = revert_rate(d, make_repo([])).stdout
