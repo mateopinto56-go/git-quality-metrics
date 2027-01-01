@@ -2,6 +2,25 @@
 
 What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## [v0.5.0](https://github.com/mateopinto56-go/git-quality-metrics/releases/tag/v0.5.0) - 2027-01-01
+
+`revert-rate` printed a rate and nothing to compare it with, and it counted names such as `undo-redo` as an undo.
+
+### What is new
+
+- A last column, `Previous 14 d` with `--days 14`: the same count for the 14 days before, such as `2.5 % (1 of 40)`. In `--json` it is `previous`, with `commits`, `reverts` and `rate`.
+- When some of those commits can be missing, in a shallow clone or when Git cannot read all of the history, the column says `unknown` and `previous` is `null`. With a number of days that goes back past 1970, such as 36500, there is nothing before: the table has no such column, and `previous` is `null`.
+- The warning about a shallow clone says how to get the older commits.
+
+### What was wrong
+
+- `fix(revert-rate): read dates as Git does` or `undo-redo: keep the order` counted as an undo, because the subject has the word before a hyphen. Now a hyphen and a letter after the word mean that it is a name. On 31 December, v0.4.0 counted 39 of the 140 commits in the main branch of this repository, and none of them undid anything. Now it counts 2, both merges that name a branch with `revert-rate` in it: a merge that names a branch with the word `revert` still counts.
+
+### What you need to do
+
+- Your rate can go down, so look at the number you give to `--max-rate`. It still looks only at the last days, not at the ones before. With your own `--pattern`, the counts do not change.
+- The first four columns of the table are the same. If a script reads the last column, or the whole line, use `--json`.
+
 ## [v0.4.0](https://github.com/mateopinto56-go/git-quality-metrics/releases/tag/v0.4.0) - 2026-12-30
 
 - `revert-rate` counted every subject that mentions an undo, such as "Move Undo and Redo to the left" or "Add rollback for live preview". Now the word has to be at the start or after a prefix such as `fix(web):`, `ABC-12` or `Automated`. It still finds "(revert #12)" and the merge of any branch with the word `revert` in its name. Your rate can go down, so look at the number you give to `--max-rate`. If you use `--pattern`, nothing changes.

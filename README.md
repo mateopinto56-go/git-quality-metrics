@@ -10,10 +10,10 @@ Two small git tools:
 ## Try it with one command
 
 ```sh
-uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/git-quality-metrics/v0.4.0/bin/revert-rate --days 36500 requests
+uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/git-quality-metrics/v0.5.0/bin/revert-rate --days 36500 requests
 ```
 
-Replace `requests` with the folder of your own clone; `--days 36500` covers about 100 years, so the whole history. The recording measures a clone of [psf/requests](https://github.com/psf/requests). You also need git and [uv](https://docs.astral.sh/uv/).
+Replace `requests` with the folder of your own clone; `--days 36500` covers about 100 years, so the whole history. With fewer days, such as `--days 30`, it also shows the 30 days before, to compare. The recording measures a clone of [psf/requests](https://github.com/psf/requests). You also need git and [uv](https://docs.astral.sh/uv/).
 
 ![Terminal: revert-rate counts 67 reverts in 6741 commits of requests, 1.0 %](docs/demo.gif)
 
@@ -40,17 +40,20 @@ install-gitleaks-hook --uninstall ~/code/my-app
 Sample output:
 
 ```
-| Repository | Commits (14 d) | Reverts | Rate |
-| --- | --- | --- | --- |
-| my-app | 42 | 3 | 7.1 % |
+| Repository | Commits (14 d) | Reverts | Rate | Previous 14 d |
+| --- | --- | --- | --- | --- |
+| my-app | 42 | 3 | 7.1 % | 2.5 % (1 of 40) |
 ```
+
+In the last 14 days, 3 of 42 commits undid earlier work; in the 14 days before those, 1 of 40.
 
 ## What `revert-rate` counts
 
 - The share of commits that **undo earlier work**: revert, rollback, back out, undo, plus four Spanish forms ("revertir", "revierte", "deshace" and "vuelta atrás").
-- It counts per repository over the last N days, across all branches: `--days`, 7 by default; `--days 36500` counts the whole history.
-- A rising rate is a cheap signal of rushed or low-quality changes. Read-only; markdown table or JSON; `--max-rate` makes it a CI gate.
-- In GitHub Actions set `fetch-depth: 0` in `actions/checkout`, which fetches a single commit by default (a shallow clone gives a warning); a repository with no commits in the window passes, with a warning.
+- It counts per repository over the last N days, across all branches: `--days`, 7 by default; `--days 36500` counts the whole history. It counts what is in your clone, so run `git fetch` first.
+- A rising rate is a cheap signal of rushed or low-quality changes. The last column is the same count for the N days before, `previous` in the JSON. Compare a repository with itself, not with another one: the way a team merges and writes its subjects changes the rate. Look at the counts too: with few commits, a single revert moves the rate a lot.
+- Read-only; markdown table or JSON; `--max-rate` makes it a CI gate, and looks only at the last N days.
+- In GitHub Actions set `fetch-depth: 0` in `actions/checkout`, which fetches a single commit by default. A shallow clone gives a warning, and its previous days are `unknown` (`null` in the JSON). A repository with no commits in the window passes, with a warning.
 - A path that is not a readable git repository is listed in the output and exits 2, with or without `--max-rate`.
 - A folder inside a repository measures that whole repository and prints a warning.
 
@@ -66,7 +69,11 @@ Sample output:
 
 ## Limits
 
-`revert-rate` reads commit **subjects** only; a revert with an unrelated subject is not counted. The word has to be at the start or after a prefix such as `fix(web):`, `ABC-12` or `Automated`, so "Add an undo button" does not count (it does in v0.3.0), and "fix: undo button is too small" does. Use `--pattern` to adapt it. The hook only scans what is staged and can be bypassed with `git commit --no-verify`; run `gitleaks` in CI as well.
+`revert-rate` reads commit **subjects** only; a revert with an unrelated subject is not counted. The word has to be at the start or after a prefix such as `fix(web):`, `ABC-12` or `Automated`, so "Add an undo button" does not count (it does in v0.3.0), and "fix: undo button is too small" does. A name with a hyphen, as in `fix(revert-rate):` or `undo-redo:`, does not count, but the merge of a branch with the word `revert` in its name does.
+
+One undo can count more than once: the revert and the merge of its branch are two commits, and so are a revert and its copy in another branch. A branch that was squashed and deleted takes its commits with it, so the previous days can show fewer commits than there were. Use `--pattern` to adapt what counts.
+
+The hook only scans what is staged and can be bypassed with `git commit --no-verify`; run `gitleaks` in CI as well.
 
 ## Tests
 

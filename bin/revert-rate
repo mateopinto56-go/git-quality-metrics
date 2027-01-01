@@ -7,7 +7,9 @@ A high revert rate is a cheap signal of low-quality or rushed changes. For every
 over the last N days and across all branches, the commits whose subject matches the pattern, against all commits.
 The default finds revert, rollback, back out, undo, revertir, revierte, deshace and vuelta atrás at the start of the
 subject or after a prefix such as "fix(web):" or "ABC-12", and also "(revert #12)" and the merge of a branch such as revert-12.
-A number of days that goes back past 1970, such as 36500, counts the whole history.
+The last column is the same count for the N days before those, to see if the rate of a repository goes up or down;
+it says unknown when some of those commits can be missing.
+A number of days that goes back past 1970, such as 36500, counts the whole history, and that column is left out.
 Repositories come from the arguments and/or a JSON file {"name": "/path/to/repo", ...}.
 Exit codes: 0 ok; 1 a repository is above --max-rate; 2 usage error, or a repository could not be read
 (the table is still printed; this applies with or without --max-rate). A folder inside another repository
@@ -15,13 +17,13 @@ measures that outer repository and prints a warning, so give the repository root
 """
 import argparse, json, os, re, subprocess, sys, time
 
-UNDO = r"(revert(s|ed|ing)?|roll(s|ed|ing)? ?back|back(s|ed|ing)? out|undo(es|ne)?|revertir|revierte|deshace|vuelta atr[aá]s)\b"
+UNDO = r"(revert(s|ed|ing)?|roll(s|ed|ing)? ?back|back(s|ed|ing)? out|undo(es|ne)?|revertir|revierte|deshace|vuelta atr[aá]s)\b(?!-[^\W\d])"  # not a name: "undo-redo: fix the order"
 # At the start, or after one of these. Anywhere else it is almost always the undo of a program: "Add an undo button".
 BEFORE = "|".join((
     r"^\W*", r"(?<!:):(?!:)\W*", r"\]\W*", r"^\([^()]*\)\W*", r" (?:--?|[|\u2013\u2014]) ",  # fix(web): · [web] · (web) · web - · Fixed #12 --
     r"^\W*(?:[a-z][a-z0-9_]*-|(?:bug|issue|pr|gh)? ?#?)\d+\W+",  # ABC-12 · Bug 12 - · #12
     r"^(?:fixup|squash|amend)! ", r"^(?:auto(?:mated|matic)?|manual(?:ly)?|temporar(?:y|ily))[ -]", r"\bpartial(?:ly)? "))
-DEFAULT_PATTERN = "(" + BEFORE + ")" + UNDO + r"|\(revert(s|ed)?\b[^()]*\)|^(rollup )?merged? .*(?<![a-z])revert(?![a-z])"
+DEFAULT_PATTERN = "(" + BEFORE + ")" + UNDO + r"|\(revert(s|ed)?\b(?!-[^\W\d])[^()]*\)|^(rollup )?merged? .*(?<![a-z])revert(?![a-z])"
 
 
 def tell(text):
@@ -40,6 +42,7 @@ class Parser(argparse.ArgumentParser):
 
 
 def commit_subjects(name, path, days):
+    """The subjects of the last `days` days, and those of as many days before (None if there is nothing before, or Git could not read it all)."""
     if not path or "\0" in path:  # git -C "" is the current folder, not the one that is missing
         return None
     # not with --since: Git stops at the first old commit, so it can miss newer ones behind it, and it misreads a date before 1970.
@@ -51,14 +54,28 @@ def commit_subjects(name, path, days):
     r = log()
     if r.returncode != 0 and first > 86400 and log("--since=%d days ago" % days).returncode == 0:
         # a commit is missing, not one that --since reaches: what Git listed before it stopped has all that --since finds, and more
-        tell("revert-rate: warning: %s: Git cannot read all of its history, so commits behind one with an old date may not be counted" % name)
+        tell("revert-rate: warning: %s: Git cannot read all of its history, so commits behind one with an old date may not be counted, and the previous %d days are unknown" % (name, days))
     elif r.returncode != 0:
         why = r.stderr.decode("utf-8", "replace").strip().split("\n")
         tell("revert-rate: warning: %s: %s" % (name, next((x for x in why if x.startswith("fatal:")), why[0])))
         return None
     # only "\n" ends a commit: splitlines() and text mode would also split on \r, form feeds, U+2028, etc.
     lines = r.stdout.decode("utf-8", "replace").split("\n")  # two for each commit: "<date> commit <hash>" and " <subject>"
-    return [subject[1:] for head, subject in zip(lines[::2], lines[1::2]) if subject and int(head.split()[0]) >= first]
+    last, previous = [], []
+    for head, subject in zip(lines[::2], lines[1::2]):
+        if subject:  # without one, Git stopped there
+            date = int(head.split()[0])
+            if date >= first:
+                last.append(subject[1:])
+            elif date >= first - days * 86400:
+                previous.append(subject[1:])
+    return last, previous if first > 0 and r.returncode == 0 else None
+
+
+def count(subjects, rx):
+    n = len(subjects)
+    rev = sum(1 for s in subjects if rx.search(s))
+    return {"commits": n, "reverts": rev, "rate": (100.0 * rev / n) if n else None}
 
 
 def measure(repos, days, rx):
@@ -68,24 +85,30 @@ def measure(repos, days, rx):
         if subjects is None:
             rows.append({"name": name, "error": "not a git repository"})
             continue
+        last, previous = subjects
         # empty at the root of a repository
         if subprocess.run(["git", "-C", path, "rev-parse", "--show-prefix"], capture_output=True).stdout.strip():
             tell("revert-rate: warning: %s is a folder inside a repository; its row counts the whole repository" % name)
         if subprocess.run(["git", "-C", path, "rev-parse", "--is-shallow-repository"], capture_output=True).stdout.strip() == b"true":
-            tell("revert-rate: warning: %s is a shallow clone; only the commits that were fetched are counted" % name)
-        n = len(subjects)
-        rev = sum(1 for s in subjects if rx.search(s))
-        rows.append({"name": name, "commits": n, "reverts": rev, "rate": (100.0 * rev / n) if n else None})
+            tell("revert-rate: warning: %s is a shallow clone; only the commits that were fetched are counted. To get the older ones: git fetch --unshallow, or fetch-depth: 0 in actions/checkout" % name)
+            previous = None  # some of its commits may be missing
+        rows.append({"name": name, **count(last, rx), "previous": None if previous is None else count(previous, rx)})
     return rows
 
 
 def render(rows, days):
+    whole = days * 86400 >= time.time()  # back to 1970: no repository has anything before
     out = ["| Repository | Commits (%d d) | Reverts | Rate |" % days, "| --- | --- | --- | --- |"]
+    if not whole:
+        out = [out[0] + " Previous %d d |" % days, out[1] + " --- |"]
     for r in rows:
         if "error" in r:
-            out.append("| %s | %s | - | - |" % (r["name"], r["error"]))
+            line, previous = "| %s | %s | - | - |" % (r["name"], r["error"]), "-"
         else:
-            out.append("| %s | %d | %d | %s |" % (r["name"], r["commits"], r["reverts"], "-" if r["rate"] is None else "%.1f %%" % r["rate"]))
+            line = "| %s | %d | %d | %s |" % (r["name"], r["commits"], r["reverts"], "-" if r["rate"] is None else "%.1f %%" % r["rate"])
+            p = r["previous"]
+            previous = "unknown" if p is None else "%.1f %% (%d of %d)" % (p["rate"], p["reverts"], p["commits"]) if p["commits"] else "no commits"
+        out.append(line if whole else "%s %s |" % (line, previous))
     return "\n".join(out)
 
 
